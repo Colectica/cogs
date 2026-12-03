@@ -91,7 +91,7 @@ namespace __CogsGeneratedNamespace
         /// </summary>
         public static string Format(IIdentifiable item)
         {
-            ArgumentNullException.ThrowIfNull(item);
+            if (item is null) { throw new ArgumentNullException(nameof(item)); }
             CogsTypeAttribute type = CogsReflection.GetTypeContract(item.GetType());
             var result = new StringBuilder(type.Name.Length + 16);
             Append(result, type.Name);
@@ -164,8 +164,14 @@ namespace __CogsGeneratedNamespace
             foreach (Type type in typeof(ItemContainer).Assembly.GetTypes())
             {
                 CogsTypeAttribute? contract = type.GetCustomAttribute<CogsTypeAttribute>(inherit: false);
-                if (contract is not null && !result.TryAdd(contract.Name, type))
-                    throw new InvalidOperationException($"Generated COGS type name '{contract.Name}' is duplicated.");
+                if (contract is not null)
+                {
+                    if (result.ContainsKey(contract.Name))
+                    {
+                        throw new InvalidOperationException($"Generated COGS type name '{contract.Name}' is duplicated.");
+                    }
+                    result.Add(contract.Name, type);
+                }
             }
             return result;
         }
@@ -337,8 +343,8 @@ namespace __CogsGeneratedNamespace
 
         internal static ILiteralNode CreateRdfLiteral(IGraph graph, object value, string dataType)
         {
-            ArgumentNullException.ThrowIfNull(graph);
-            ArgumentNullException.ThrowIfNull(value);
+            if (graph is null) { throw new ArgumentNullException(nameof(graph)); }
+            if (value is null) { throw new ArgumentNullException(nameof(value)); }
 
             if (dataType == "langString")
             {
@@ -443,8 +449,8 @@ namespace __CogsGeneratedNamespace
             return element.ValueKind == JsonValueKind.Number ? CogsScalarValues.JsonFloat(element.GetRawText()) : throw Expected("float");
         }
         private static double ReadFiniteDouble(JsonElement element) => element.ValueKind == JsonValueKind.Number ? Finite(element.GetDouble()) : throw Expected("double");
-        private static float Finite(float value) => float.IsFinite(value) ? value == 0 ? 0 : value : throw new FormatException("Non-finite floating point value.");
-        private static double Finite(double value) => double.IsFinite(value) ? value == 0 ? 0 : value : throw new FormatException("Non-finite floating point value.");
+        private static float Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value) ? value == 0 ? 0 : value : throw new FormatException("Non-finite floating point value.");
+        private static double Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value) ? value == 0 ? 0 : value : throw new FormatException("Non-finite floating point value.");
 
         private static LangString ReadLangString(JsonElement element)
         {
@@ -532,15 +538,28 @@ namespace __CogsGeneratedNamespace
 
         private static CogsDate ReadCogsDateLexical(string lexical)
         {
-            Func<CogsDate>[] parsers =
+            if (lexical.StartsWith("P", StringComparison.Ordinal) || lexical.StartsWith("-P", StringComparison.Ordinal))
             {
-                () => new CogsDate(CogsScalarValues.DateTime(lexical)), () => new CogsDate(CogsScalarValues.Date(lexical)),
-                () => new CogsDate(new GYearMonth(lexical)), () => new CogsDate(new GYear(lexical)),
-                () => new CogsDate(CogsScalarValues.Duration(lexical)),
-            };
-            foreach (Func<CogsDate> parser in parsers)
-                try { return parser(); } catch (FormatException) { }
-            throw new FormatException("Invalid cogsDate lexical value.");
+                return new CogsDate(CogsScalarValues.Duration(lexical));
+            }
+            if (lexical.IndexOf('T') >= 0)
+            {
+                return new CogsDate(CogsScalarValues.DateTime(lexical));
+            }
+
+            // Only separators between calendar components select the precision. The year and offset can each have a sign.
+            string calendar = XsdLexical.RemoveTimeZone(lexical);
+            int yearStart = calendar.StartsWith("-", StringComparison.Ordinal) ? 1 : 0;
+            int monthSeparator = calendar.IndexOf('-', yearStart);
+            if (monthSeparator < 0)
+            {
+                return new CogsDate(new GYear(lexical));
+            }
+            if (calendar.IndexOf('-', monthSeparator + 1) < 0)
+            {
+                return new CogsDate(new GYearMonth(lexical));
+            }
+            return new CogsDate(CogsScalarValues.Date(lexical));
         }
 
         private static void WriteCogsDate(Utf8JsonWriter writer, CogsDate value)
@@ -932,7 +951,11 @@ namespace __CogsGeneratedNamespace
         string ReferenceId { get; }
         XElement ToXml();
         INode AddTriples(IGraph graph, INode? itemNode = null);
+#if NETFRAMEWORK
+        string GetUri();
+#else
         string GetUri() => RdfUriFactory.GetUri(this);
+#endif
     }
 
     public static class RdfUriFactory
@@ -1010,22 +1033,22 @@ namespace __CogsGeneratedNamespace
         public static ItemContainer LoadJson(string path) => FromJson(File.ReadAllText(path, Encoding.UTF8));
         public static ItemContainer LoadJson(Stream stream)
         {
-            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
             return FromJson(reader.ReadToEnd());
         }
         public static async Task<ItemContainer> LoadJsonAsync(Stream stream, CancellationToken cancellationToken = default)
         {
-            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-            return FromJson(await reader.ReadToEndAsync(cancellationToken));
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
+            return FromJson(await ReadTextAsync(reader, cancellationToken));
         }
         public void DumpJson(string path, bool indented = false) => File.WriteAllText(path, ToJson(indented), new UTF8Encoding(false));
         public void DumpJson(Stream stream, bool indented = false)
         {
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true); writer.Write(ToJson(indented)); writer.Flush();
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true); writer.Write(ToJson(indented)); writer.Flush();
         }
         public async Task DumpJsonAsync(Stream stream, bool indented = false, CancellationToken cancellationToken = default)
         {
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true); await writer.WriteAsync(ToJson(indented).AsMemory(), cancellationToken); await writer.FlushAsync(cancellationToken);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true); await WriteTextAsync(writer, ToJson(indented), cancellationToken);
         }
         public XDocument MakeXml() => CogsXmlCodec.Write(this);
         public string ToXml(bool indented = false)
@@ -1051,18 +1074,48 @@ namespace __CogsGeneratedNamespace
         public static ItemContainer LoadXml(Stream stream) => CogsXmlCodec.Read(ParseXml(stream));
         public static async Task<ItemContainer> LoadXmlAsync(Stream stream, CancellationToken cancellationToken = default)
         {
-            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-            return FromXml(await reader.ReadToEndAsync(cancellationToken));
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
+            return FromXml(await ReadTextAsync(reader, cancellationToken));
         }
         public void DumpXml(string path, bool indented = false) => File.WriteAllText(path, ToXml(indented), new UTF8Encoding(false));
         public void DumpXml(Stream stream, bool indented = false)
         {
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true); writer.Write(ToXml(indented)); writer.Flush();
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true); writer.Write(ToXml(indented)); writer.Flush();
         }
         public async Task DumpXmlAsync(Stream stream, bool indented = false, CancellationToken cancellationToken = default)
         {
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false), leaveOpen: true); await writer.WriteAsync(ToXml(indented).AsMemory(), cancellationToken); await writer.FlushAsync(cancellationToken);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false), bufferSize: 1024, leaveOpen: true); await WriteTextAsync(writer, ToXml(indented), cancellationToken);
         }
+        private static async Task<string> ReadTextAsync(StreamReader reader, CancellationToken cancellationToken)
+        {
+#if NETFRAMEWORK
+            var text = new StringBuilder();
+            var buffer = new char[4096];
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+                if (count == 0) { return text.ToString(); }
+                text.Append(buffer, 0, count);
+            }
+#else
+            return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+#endif
+        }
+
+        private static async Task WriteTextAsync(StreamWriter writer, string text, CancellationToken cancellationToken)
+        {
+#if NETFRAMEWORK
+            cancellationToken.ThrowIfCancellationRequested();
+            await writer.WriteAsync(text).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            await writer.FlushAsync().ConfigureAwait(false);
+#else
+            await writer.WriteAsync(text.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+#endif
+        }
+
         private static JsonSerializerOptions CreateJsonOptions(bool indented) => new() { WriteIndented = indented, AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
         private static XDocument ParseXml(string xml)
         {
@@ -1247,8 +1300,8 @@ namespace __CogsGeneratedNamespace
                     int separator = xsiType.Value.IndexOf(':');
                     if (separator <= 0 || separator != xsiType.Value.LastIndexOf(':'))
                         throw new XmlException($"Composite property '{property.Contract.Name}' requires a qualified xsi:type.");
-                    string prefix = xsiType.Value[..separator];
-                    string localName = xsiType.Value[(separator + 1)..];
+                    string prefix = xsiType.Value.Substring(0, separator);
+                    string localName = xsiType.Value.Substring(separator + 1);
                     try { XmlConvert.VerifyNCName(prefix); XmlConvert.VerifyNCName(localName); }
                     catch (XmlException exception) { throw new XmlException($"Invalid xsi:type QName '{xsiType.Value}'.", exception); }
                     if (element.GetNamespaceOfPrefix(prefix) != Ns) throw new XmlException($"xsi:type prefix '{prefix}' does not identify the model namespace.");
@@ -1296,7 +1349,7 @@ namespace __CogsGeneratedNamespace
                     throw new XmlException($"Expected nonempty identification element '{ids[index].Contract.Name}'.");
                 values.Add(children[index].Value);
             }
-            if (reference && (children.Length != ids.Count + 1 || children[^1].Name != Ns + "TypeOfObject")) throw new XmlException("Reference contains unexpected content.");
+            if (reference && (children.Length != ids.Count + 1 || children[children.Length - 1].Name != Ns + "TypeOfObject")) throw new XmlException("Reference contains unexpected content.");
             return values;
         }
 
@@ -1347,3 +1400,10 @@ namespace __CogsGeneratedNamespace
         }
     }
 }
+
+#if NETFRAMEWORK
+namespace System.Runtime.CompilerServices
+{
+    internal static class IsExternalInit { }
+}
+#endif

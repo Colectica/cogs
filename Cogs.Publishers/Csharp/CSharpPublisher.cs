@@ -28,6 +28,12 @@ namespace Cogs.Publishers.Csharp
         /// </summary>
         public string? TargetNamespace { get; set; }
 
+        /// <summary>Optional XML-only override. RDF uses the target vocabulary namespace.</summary>
+        public string? XmlNamespace { get; set; }
+
+        /// <summary>Generate an additional .NET Framework target and its dependencies.</summary>
+        public bool IncludeNetFramework472 { get; set; }
+
         /// <summary>
         /// Desired namespace prefix for xml serialization
         /// </summary>
@@ -56,7 +62,7 @@ namespace Cogs.Publishers.Csharp
         private static readonly (string Include, string Version)[] GeneratedProjectPackages =
         {
             ("dotNetRdf.Core", "3.5.2"),
-             ("AngleSharp", "1.6.0")
+            ("AngleSharp", "1.6.0")
         };
 
         CogsModel model;
@@ -101,10 +107,14 @@ namespace Cogs.Publishers.Csharp
             // Create the csproj project file
             if (WriteCsproj)
             {
+                (string Include, string Version)[] frameworkPackages = IncludeNetFramework472
+                    ? [("System.Text.Json", "10.0.3"), ("Microsoft.Bcl.HashCode", "6.0.0"), ("Portable.System.DateTimeOnly", "9.0.2")]
+                    : [];
                 XDocument project = new XDocument(
                     new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
                         new XElement("PropertyGroup",
-                            new XElement("TargetFramework", "net10.0"),
+                            IncludeNetFramework472 ? new XElement("TargetFrameworks", "net472;net10.0") : new XElement("TargetFramework", "net10.0"),
+                            IncludeNetFramework472 ? new XElement("LangVersion", "latest") : null,
                             new XElement("PackageId", model.Settings.Slug),
                             new XElement("Version", model.Settings.Version),
                             new XElement("Description", model.Settings.Description),
@@ -113,7 +123,10 @@ namespace Cogs.Publishers.Csharp
                             IsNullableEnabled ? new XElement("Nullable", "enable") : null),
                         new XElement("ItemGroup",
                             GeneratedProjectPackages.Select(x =>
-                                new XElement("PackageReference", new XAttribute("Include", x.Include))))));
+                                new XElement("PackageReference", new XAttribute("Include", x.Include)))),
+                        IncludeNetFramework472 ? new XElement("ItemGroup", new XAttribute("Condition", "'$(TargetFramework)' == 'net472'"),
+                            new XElement("Reference", new XAttribute("Include", "System.Numerics")),
+                            frameworkPackages.Select(x => new XElement("PackageReference", new XAttribute("Include", x.Include)))) : null));
                 SaveXmlDocument(project, Path.Combine(TargetDirectory, csNamespace + ".csproj"));
 
                 XDocument directoryPackages = new XDocument(
@@ -121,7 +134,7 @@ namespace Cogs.Publishers.Csharp
                         new XElement("PropertyGroup",
                             new XElement("ManagePackageVersionsCentrally", "true")),
                         new XElement("ItemGroup",
-                            GeneratedProjectPackages.Select(x =>
+                            GeneratedProjectPackages.Concat(frameworkPackages).Select(x =>
                                 new XElement("PackageVersion",
                                     new XAttribute("Include", x.Include),
                                     new XAttribute("Version", x.Version))))));
@@ -162,7 +175,7 @@ namespace Cogs.Publishers.Csharp
             string fileContents = reader.ReadToEnd().Replace("using Cogs.Common;", string.Empty, StringComparison.Ordinal);
 
             fileContents = fileContents.Replace("__CogsGeneratedNamespace", csNamespace);
-            fileContents = fileContents.Replace("__CogsXmlNamespace__", TargetNamespace ?? model.Settings.NamespaceUrl);
+            fileContents = fileContents.Replace("__CogsXmlNamespace__", XmlNamespace ?? TargetNamespace ?? model.Settings.NamespaceUrl);
             fileContents = fileContents.Replace("__CogsXmlPrefix__", TargetNamespacePrefix ?? model.Settings.NamespacePrefix);
             fileContents = fileContents.Replace(
                 "\"__CogsRdfInstanceBase__\"",
@@ -239,7 +252,7 @@ namespace Cogs.Publishers.Csharp
                     toXml.AppendLine($"        public virtual XElement ToXml({parameterStr})");
                 }
                 toXml.AppendLine("        {");
-                toXml.AppendLine($"            XNamespace ns = \"{TargetNamespace}\";");
+                toXml.AppendLine($"            XNamespace ns = \"{XmlNamespace ?? TargetNamespace}\";");
                 if (string.IsNullOrWhiteSpace(parameterStr))
                 {
                     toXml.AppendLine($"""            XElement xEl = new XElement(ns + "{item.Name}");""");
@@ -344,6 +357,9 @@ namespace Cogs.Publishers.Csharp
                     classBuilder.AppendLine(" : IIdentifiable");
                     classBuilder.AppendLine("    {");
                     classBuilder.AppendLine("        public string ReferenceId => CogsIdentity.Format(this);");
+                    classBuilder.AppendLine("#if NETFRAMEWORK");
+                    classBuilder.AppendLine("        public string GetUri() => RdfUriFactory.GetUri(this);");
+                    classBuilder.AppendLine("#endif");
 
                 }
                 else
@@ -840,6 +856,11 @@ namespace Cogs.Publishers.Csharp
 
         private void ValidateTargetOptions(string csharpNamespace)
         {
+            if (XmlNamespace is not null && !Uri.TryCreate(XmlNamespace, UriKind.Absolute, out _))
+            {
+                throw new InvalidOperationException($"C# publisher XML namespace '{XmlNamespace}' must be an absolute URI.");
+            }
+
             if (!Uri.TryCreate(TargetNamespace, UriKind.Absolute, out _))
                 throw new InvalidOperationException($"C# publisher XML namespace '{TargetNamespace}' must be an absolute URI.");
 

@@ -19,6 +19,27 @@ namespace Cogs.Tests;
 
 public sealed class CSharpPublisherTests
 {
+
+    [Fact]
+    public void FrameworkBindingUsesSeparateXmlAndRdfNamespaces()
+    {
+        WithTemporaryDirectory(parent =>
+        {
+            string target = Path.Combine(parent, "output");
+            new CSharpPublisher(BuildRdfNullCheckModel(), target)
+            {
+                WriteCsproj = true,
+                IncludeNetFramework472 = true,
+                XmlNamespace = "ddi:instance:4_0",
+                TargetNamespace = "https://example.org/vocabulary#",
+            }.Publish();
+
+            XDocument project = XDocument.Load(Path.Combine(target, "Test.Generated.csproj"));
+            Assert.Equal("net472;net10.0", project.Descendants("TargetFrameworks").Single().Value);
+            Assert.Contains("ddi:instance:4_0", File.ReadAllText(Path.Combine(target, "DependantTypes.cs")));
+            Assert.Contains("https://example.org/vocabulary#", File.ReadAllText(Path.Combine(target, "ItemContainer.Xml.cs")));
+        });
+    }
     [Fact]
     public void OrderedRdfHelperPreservesDuplicatesEmptyListsAndRejectsConflictingGraphs()
     {
@@ -464,6 +485,59 @@ public sealed class CSharpPublisherTests
         Assert.Throws<FormatException>(() => new GYear("-2147483649"));
         Assert.Throws<FormatException>(() => new GYear("0000"));
         Assert.Throws<FormatException>(() => new GYearMonth("2147483648-01"));
+    }
+
+    [Theory]
+    [InlineData("1970", CogsDateType.GYear)]
+    [InlineData("\t1970-05:00\r\n", CogsDateType.GYear)]
+    [InlineData("-2147483648", CogsDateType.GYear)]
+    [InlineData("1970-05", CogsDateType.GYearMonth)]
+    [InlineData("-0001-05-03:30", CogsDateType.GYearMonth)]
+    [InlineData("1970-05-01", CogsDateType.Date)]
+    [InlineData("1970-05-01T00:00:00Z", CogsDateType.DateTime)]
+    [InlineData("P1D", CogsDateType.Duration)]
+    [InlineData("-PT1H", CogsDateType.Duration)]
+    public void ValidCogsDateXmlReadsWithoutFormatExceptions(string lexical, CogsDateType expectedType)
+    {
+        int threadId = Environment.CurrentManagedThreadId;
+        int formatExceptions = 0;
+        void CountExceptions(object sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            if (Environment.CurrentManagedThreadId == threadId && args.Exception is FormatException)
+            {
+                formatExceptions++;
+            }
+        }
+
+        CogsDate date;
+        AppDomain.CurrentDomain.FirstChanceException += CountExceptions;
+        try
+        {
+            date = (CogsDate)CogsPrimitiveCodec.ReadXml(lexical, "cogsDate", typeof(CogsDate));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= CountExceptions;
+        }
+
+        Assert.Equal(expectedType, date.UsedType);
+        Assert.Equal(lexical.Trim(), date.ToString());
+        Assert.Equal(0, formatExceptions);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0000")]
+    [InlineData("1970-13")]
+    [InlineData("1970-02-30")]
+    [InlineData("1970-01-01Z")]
+    [InlineData("1970-01-01T00:00:00")]
+    [InlineData("P1Y")]
+    public void InvalidCogsDateXmlReportsTheLexicalValue(string lexical)
+    {
+        var error = Assert.Throws<System.Xml.XmlException>(() =>
+            CogsPrimitiveCodec.ReadXml(lexical, "cogsDate", typeof(CogsDate)));
+        Assert.Contains($"Malformed cogsDate value '{lexical}'", error.Message);
     }
 
     [Fact]

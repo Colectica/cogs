@@ -426,6 +426,8 @@ namespace Cogs.Console
                                            CommandOptionType.SingleValue);
 
                 var overwriteOption = command.Option("-o|--overwrite", "If the target directory exists, delete and overwrite the location", CommandOptionType.NoValue);
+                var xmlNamespace = command.Option("--xml-namespace", "Override only the XML instance namespace", CommandOptionType.SingleValue);
+                var net472 = command.Option("--net472", "Include .NET Framework 4.7.2 in the generated project", CommandOptionType.NoValue);
                 var writeCsprojOption = command.Option("--csproj", "Determines whether to generate a .csproj project file", CommandOptionType.NoValue);
                 var isNullableEnabledOption = command.Option("--nullable", "Determines whether to use C# nullable types", CommandOptionType.NoValue);
 
@@ -458,6 +460,8 @@ namespace Cogs.Console
                     {
                         Overwrite = overwrite,
                         WriteCsproj = writeCsproj,
+                        IncludeNetFramework472 = net472.HasValue(),
+                        XmlNamespace = xmlNamespace.Value(),
                         IsNullableEnabled = isNullableEnabled,
                         TargetNamespace = targetNamespace,
                     };

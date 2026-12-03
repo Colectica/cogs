@@ -41,7 +41,10 @@ namespace Cogs.Common
 
         public static string Text(string value)
         {
-            ArgumentNullException.ThrowIfNull(value);
+            if (value is null)
+            {
+                throw new ArgumentNullException(nameof(value));
+            }
             if (!IsText(value))
             {
                 throw new FormatException("Text must contain only XML 1.0 Unicode characters.");
@@ -53,9 +56,12 @@ namespace Cogs.Common
         {
             Text(value);
             int count = 0;
-            foreach (Rune rune in value.EnumerateRunes())
+            foreach (char character in value)
             {
-                count++;
+                if (!char.IsLowSurrogate(character))
+                {
+                    count++;
+                }
             }
             return count;
         }
@@ -157,7 +163,7 @@ namespace Cogs.Common
         public static float JsonFloat(string lexical)
         {
             if (!float.TryParse(lexical, NumberStyles.Float, CultureInfo.InvariantCulture, out float direct) ||
-                !float.IsFinite(direct) ||
+                (float.IsNaN(direct) || float.IsInfinity(direct)) ||
                 !double.TryParse(lexical, NumberStyles.Float, CultureInfo.InvariantCulture, out double intermediate) ||
                 direct != (float)intermediate)
             {
@@ -183,11 +189,11 @@ namespace Cogs.Common
             {
                 throw new FormatException($"Invalid XML {datatype} lexical value.");
             }
-            bool negative = text.StartsWith('-');
+            bool negative = text.Length > 0 && text[0] == '-';
             text = text.TrimStart('+', '-');
             int exponentIndex = text.IndexOfAny(['e', 'E']);
-            string exponent = exponentIndex < 0 ? string.Empty : text[exponentIndex..];
-            string mantissa = exponentIndex < 0 ? text : text[..exponentIndex];
+            string exponent = exponentIndex < 0 ? string.Empty : text.Substring(exponentIndex);
+            string mantissa = exponentIndex < 0 ? text : text.Substring(0, exponentIndex);
             string[] parts = mantissa.Split('.');
             string whole = parts[0].TrimStart('0');
             string fraction = parts.Length > 1 && parts[1].Length > 0 ? "." + parts[1] : string.Empty;

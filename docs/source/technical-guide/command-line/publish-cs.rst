@@ -42,6 +42,15 @@ Optional inputs for the publish-cs command.
     Overrides the namespace URI used by the generated C# XML APIs and RDF
     graph terms.
 
+* ``--xml-namespace URI``
+
+    Overrides only the XML namespace. RDF continues to use the vocabulary namespace.
+
+* ``--net472``
+
+    Adds a .NET Framework 4.7.2 target alongside .NET 10 when generating a project.
+    The framework target uses portable DateOnly/TimeOnly and System.Text.Json packages.
+
 * ``--csproj``
 
     Generates a companion ``.csproj`` file and a sibling ``Directory.Packages.props`` file for the generated code.

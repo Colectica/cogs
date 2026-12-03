@@ -143,7 +143,7 @@ namespace Cogs.SimpleTypes
 
         internal static string NormalizeTimeZone(string? timezone)
         {
-            if (string.IsNullOrEmpty(timezone))
+            if (timezone is null || timezone.Length == 0)
             {
                 return string.Empty;
             }
@@ -161,7 +161,7 @@ namespace Cogs.SimpleTypes
         internal static string RemoveTimeZone(string value)
         {
             Match match = Regex.Match(value, $@"(?<tz>{TimeZone})\z", RegexOptions.CultureInvariant);
-            return match.Success ? value[..match.Index] : value;
+            return match.Success ? value.Substring(0, match.Index) : value;
         }
 
         internal static string? GetTimeZone(string value)
