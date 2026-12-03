@@ -100,6 +100,10 @@ Options
    URI of the target XML namespace
 ``-o|--overwrite``
    If the target directory exists, delete and overwrite the location
+``--xml-namespace <value>``
+   Override only the XML instance namespace
+``--net472``
+   Include .NET Framework 4.7.2 in the generated project
 ``--csproj``
    Determines whether to generate a .csproj project file
 ``--nullable``
