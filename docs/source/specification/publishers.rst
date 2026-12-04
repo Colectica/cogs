@@ -128,6 +128,10 @@ direct-model guards ``OWL1003``/``CSH1002``. Only the RDF publisher emits the
 JSON-LD context, using the effective namespace and ``@container: "@list"``
 terms. It does not reinterpret ordinary COGS JSON or synthesize membership
 triples, and does not add an RDF importer or JSON-LD instance-writer API.
+Optional empty ordered properties may omit membership and companion predicates;
+explicit empty lists remain accepted. Populated values require matching lists,
+and positive occurrence minima still apply. Both SHACL profiles enforce this
+contract, and OWL optional companion restrictions permit zero or one head.
 The ontology JSON-LD MUST retain every Turtle triple in one default graph,
 including literal lexical forms, datatypes, language tags, and blank-node
 structure. It MUST embed its own context and require no remote documents.

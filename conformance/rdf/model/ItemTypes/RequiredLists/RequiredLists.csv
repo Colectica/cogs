@@ -1,0 +1,5 @@
+Name,DataType,MinCardinality,MaxCardinality,Description,Ordered,AllowSubtypes,MinLength,MaxLength,Enumeration,Pattern,MinInclusive,MinExclusive,MaxInclusive,MaxExclusive,DeprecatedNamespace,DeprecatedElementOrAttribute,DeprecatedChoiceGroup
+RequiredValues,string,2,3,Required ordered occurrences,true,,,,,,,,,,,,
+UnboundedValues,string,0,n,Optional unbounded occurrences,true,,,,,,,,,,,,
+HugeValues,string,0,100000000000000000000000000,Optional arbitrary-size maximum,true,,,,,,,,,,,,
+OptionalContacts,Person,0,n,Optional ordered references,true,,,,,,,,,,,,

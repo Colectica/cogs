@@ -533,7 +533,10 @@ literal using its active XSD arm. Other primitive RDF values likewise use full
 XSD datatype IRIs; ``langString`` remains language tagged.
 Ordered RDF properties preserve the direct member predicate and a camelCase
 ``List`` companion whose native RDF collection retains sequence and duplicates.
-Empty ordered collections point to ``rdf:nil``. Ordering is declaration-local.
+Empty optional ordered collections may omit both predicates or use an explicit
+``rdf:nil`` companion. Generated C# omits new empty optional companions but
+retains valid existing empty heads. Required collections still need one head
+and their minimum occurrence count. Ordering is declaration-local.
 Use shared ``CogsRdfNaming`` companion construction, and reject generated-term
 collisions with ``COGS-VAL-PROP-009`` and direct ``OWL1003``/``CSH1002`` guards.
 Generated C# creates each occurrence node once for membership and list output;
@@ -543,7 +546,11 @@ The companion is an object property, never a subproperty of the membership
 predicate and never logically ranged to ``rdf:List``. ``schema:domainIncludes``
 and ``schema:rangeIncludes`` are locally declared annotation properties;
 ``https://cogsdata.org/ns#orderedCompanionOf`` links the pair. Class-local
-one-head restrictions carry ``minOccurs``/``maxOccurs`` lexical annotations.
+companion restrictions require at most one head for optional declarations and
+exactly one for required declarations, carrying ``minOccurs``/``maxOccurs``
+lexical annotations. Both SHACL profiles retain membership/list equality, so
+populated membership still requires a matching list. Use regenerated shapes
+with newly generated C# RDF; older shapes require explicit empty companions.
 Membership bounds count distinct values: use minimum zero or one and the finite
 maximum for ordered declarations. ``OWL2001`` describes the lack of logical
 list/occurrence/consistency enforcement, not discarded order.

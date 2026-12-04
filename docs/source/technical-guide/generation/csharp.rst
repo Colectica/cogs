@@ -90,19 +90,27 @@ C# objects into the RDF instance graph.
 For ``Ordered=true`` repeated properties, the writer emits the normal
 membership predicate and its camelCase ``List`` companion. For example,
 ``Steps`` emits ``steps`` and ``stepsList``; the latter points to an RDF
-collection preserving sequence and duplicates, including ``rdf:nil`` for an
-empty list. Each occurrence's primitive, reference, or composite node is
+collection preserving sequence and duplicates. Empty optional collections emit
+neither predicate. Empty required collections still emit ``rdf:nil``: this
+writer does not enforce occurrence bounds, and SHACL rejects the unsatisfied
+minimum. Each occurrence's primitive, reference, or composite node is
 shared between the collection and membership projection. Unordered properties
 remain direct triples.
 
 The writer rejects malformed, cyclic, multiple, or conflicting existing list
-heads and reuses an identical existing collection. Export changed objects to
+heads and reuses an identical existing collection, including a valid explicit
+empty head for an optional property. Conflict checks still run when new empty
+optional output is omitted; no existing triples are removed. Export changed objects to
 a fresh graph rather than using ``AddTriples`` as an in-place update API.
 ``COGS-VAL-PROP-009`` and direct-library ``CSH1002`` reject companion-term
 collisions before publication. The C# publisher does not emit a JSON-LD
 context; use the matching-namespace context from
 :doc:`owl` with a JSON-LD processor. No RDF reader or new JSON-LD instance
 writer API is added.
+
+Use regenerated RDF/SHACL artifacts with newly generated C# RDF. Earlier
+shapes required explicit empty companions even for optional properties; the
+new shapes accept both absence and those existing explicit empty lists.
 
 Generated project files
 ~~~~~~~~~~~~~~~~~~~~~~~

@@ -266,11 +266,13 @@ internal sealed class ShaclGraphBuilder(CogsModel model, string termBase, string
         INode head = PropertyShapeNode("property", owner, property, ".list");
         PropertyShape(head, Companion(property.Name), property.Name + " list", property.Description, 0);
         Add(ownerShape, "property", head);
-        Add(head, "minCount", Integer("1"));
-        Add(head, "maxCount", Integer("1"));
-        Add(head, "nodeKind", Uri(Sh + "BlankNodeOrIRI"));
         string minimum = string.IsNullOrEmpty(property.MinCardinality) ? "0" : property.MinCardinality;
         string maximum = string.IsNullOrEmpty(property.MaxCardinality) ? "n" : property.MaxCardinality;
+        // Equality with the membership predicate still requires a head whenever
+        // values exist. Optional empty collections may omit both predicates.
+        Add(head, "minCount", Integer(minimum == "0" ? "0" : "1"));
+        Add(head, "maxCount", Integer("1"));
+        Add(head, "nodeKind", Uri(Sh + "BlankNodeOrIRI"));
         if (Native)
         {
             Add(head, "memberShape", values);

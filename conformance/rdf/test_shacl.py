@@ -57,6 +57,44 @@ def ordered(g, values):
 
 def cases():
     yield "empty-lists-and-ancestor-types", True, baseline()
+    g = baseline(); g.remove((record, M.stepsList, None))
+    yield "optional-empty-list-omitted", True, g
+    g = baseline(); ordered(g, [a]); g.remove((record, M.stepsList, None))
+    yield "populated-membership-without-list", False, g
+    g = baseline(); ordered(g, [a]); g.set((record, M.stepsList, RDF.nil))
+    yield "populated-membership-with-empty-list", False, g
+    lists = URIRef("urn:required-lists")
+
+    def list_record(type_name="RequiredLists"):
+        g = baseline()
+        g.add((lists, RDF.type, M[type_name]))
+        g.add((lists, M.id, Literal("lists")))
+        g.add((lists, M.agency, Literal("../agency", datatype=XSD.anyURI)))
+        return g
+
+    def put_list(g, predicate, values):
+        head = RDF.nil
+        for value in reversed(values):
+            cell = BNode()
+            g.add((cell, RDF.first, value)); g.add((cell, RDF.rest, head))
+            g.add((lists, predicate, value)); head = cell
+        g.set((lists, URIRef(str(predicate) + "List"), head))
+
+    yield "required-list-absent", False, list_record()
+    for count in (0, 1, 2, 3, 4):
+        g = list_record(); put_list(g, M.requiredValues, [Literal("duplicate")] * count)
+        yield "required-list-occurrences-" + str(count), 2 <= count <= 3, g
+    for mode in ("omitted", "empty", "populated"):
+        g = list_record(); put_list(g, M.requiredValues, [Literal("duplicate")] * 2)
+        if mode != "omitted":
+            for predicate in (M.unboundedValues, M.hugeValues):
+                put_list(g, predicate, [] if mode == "empty" else [Literal("x")] * 2)
+            put_list(g, M.optionalContacts, [] if mode == "empty" else [person, person, URIRef("urn:external")])
+        yield "optional-primitive-and-reference-lists-" + mode, True, g
+    for mode in ("omitted", "empty", "populated"):
+        g = list_record("HugeOrderedItem")
+        if mode != "omitted": put_list(g, M.hugeRequiredValues, [] if mode == "empty" else [Literal("x")])
+        yield "huge-required-list-underflow-" + mode, False, g
     g = baseline(); g.set((record, M.id, Literal("person")))
     yield "identity-includes-concrete-type", True, g
     g = baseline(); ordered(g, [a]); g.add((record, M.exact, a))

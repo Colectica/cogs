@@ -37,6 +37,11 @@ internal static class RdfProbe
                 {
                     INode[] heads = graph.GetTriplesWithSubjectPredicate(subject, Node(termBase + local + "List"))
                         .Select(triple => triple.Object).ToArray();
+                    if (values.Length == 0 && metadata.Minimum == "0")
+                    {
+                        Require(heads.Length == 0 && members.Length == 0, "Empty optional collection was not omitted: " + metadata.Name);
+                        continue;
+                    }
                     Require(heads.Length == 1, "Expected one companion head: " + metadata.Name);
                     INode[] ordered = graph.GetListItems(heads[0]).ToArray();
                     Require(ordered.Length == values.Length && ordered.Length == elements.Length,

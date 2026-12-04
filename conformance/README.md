@@ -149,6 +149,10 @@ with pySHACL and the independent Apache Jena gate in `java-shacl`. Versions are
 pinned in `tools.json`. Tests cover closed inheritance, exact/subtype rules,
 ancestor assertions, external placeholders, compound keys, primitives/facets,
 shared and recursive composites, and ordered occurrences versus unordered sets.
+Ordered cases include optional omission and explicit emptiness, required
+absence/underflow, populated membership without a list, duplicates, reference
+members, and finite/unbounded/arbitrary-size occurrence bounds. Generated C#
+omits only empty optional companions and retains existing graph conflict checks.
 Containment cases include inherited and abstract owners, exact/subtype routes,
 zero-maximum edges, unrelated roots, acyclic owners of recursive types, and
 disconnected recursive islands. Every corpus case also runs against test-only

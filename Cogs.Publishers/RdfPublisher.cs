@@ -562,7 +562,8 @@ public sealed class RdfPublisher
         Assert(Term(owner.Name), Rdfs + "subClassOf", restriction);
         Assert(restriction, Rdf + "type", UriNode(Owl + "Restriction"));
         Assert(restriction, Owl + "onProperty", CompanionNode(property));
-        Assert(restriction, Owl + "cardinality", CardinalityLiteral(BigInteger.One));
+        bool optional = BigInteger.Parse(property.MinCardinality, CultureInfo.InvariantCulture).IsZero;
+        Assert(restriction, Owl + (optional ? "maxCardinality" : "cardinality"), CardinalityLiteral(BigInteger.One));
         Assert(restriction, CogsMetadata + "minOccurs", _graph.CreateLiteralNode(property.MinCardinality));
         Assert(restriction, CogsMetadata + "maxOccurs", _graph.CreateLiteralNode(property.MaxCardinality));
     }

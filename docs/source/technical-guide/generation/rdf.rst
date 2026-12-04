@@ -32,6 +32,13 @@ All five files are UTF-8 without a BOM and are published in one transaction.
 The namespace options apply to the complete bundle. Generation requires
 neither a SHACL engine nor network access.
 
+Ordered properties use membership predicates and matching ``List`` companions.
+When an optional ordered property is empty, both predicates may be omitted;
+an explicit empty list remains valid. Populated properties require both
+representations. See :doc:`shacl` for the DDI reference example and validation
+rules. Regenerate shapes alongside generated C# RDF, which now omits empty
+optional companions rather than emitting ``rdf:nil`` for each one.
+
 Namespaces and prefixes
 -----------------------
 

@@ -28,8 +28,11 @@ RDF ordered collections
 -----------------------
 
 An ``Ordered=true`` property MUST retain its direct camelCase membership
-predicate and a companion whose local name appends ``List``. The companion
-MUST have one head, including ``rdf:nil`` for an empty collection. Each cell
+predicate and a companion whose local name appends ``List`` when populated.
+The companion MUST have at most one head. When the minimum cardinality is zero,
+an empty collection MAY omit both predicates or use ``rdf:nil`` as its head.
+A required collection MUST have one head and satisfy its minimum occurrence
+count; omission and ``rdf:nil`` do not satisfy a positive minimum. Each cell
 has exactly one ``rdf:first`` and ``rdf:rest``; the chain is finite and ends
 at ``rdf:nil``. The sequence preserves duplicate occurrences. The direct
 membership objects are exactly the set of collection members.
@@ -43,8 +46,9 @@ membership predicate and have no logical ``rdf:List`` range.
 ``schema:domainIncludes`` and ``schema:rangeIncludes`` describe expected owners
 and member types. They are annotations, not instance constraints. The COGS
 annotation ``https://cogsdata.org/ns#orderedCompanionOf`` links each companion
-to its membership predicate. Class-local companion restrictions require one
-head and carry ``minOccurs``/``maxOccurs`` annotations in that namespace with
+to its membership predicate. Class-local OWL companion restrictions permit
+zero or one head for optional declarations and require exactly one for required
+declarations. They carry ``minOccurs``/``maxOccurs`` annotations in that namespace with
 canonical lexical occurrence bounds. Membership cardinality axioms retain
 only sound distinct-value bounds: minimum zero or one and the finite maximum.
 OWL does not count duplicate occurrences or validate list consistency.

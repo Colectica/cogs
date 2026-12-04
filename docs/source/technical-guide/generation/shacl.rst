@@ -23,7 +23,8 @@ Native lists, keys, and inheritance
 
 The native file uses ``sh:memberShape``, ``sh:minListLength``, and
 ``sh:maxListLength`` for ordered members and occurrence bounds. It retains one
-head, empty lists, duplicate occurrences, and membership/list equality, using
+head when required or populated, optional empty lists, duplicate occurrences,
+and membership/list equality, using
 the generalized property-path form of ``sh:equals``. ``sh:uniqueMembers`` is
 not emitted because repeated occurrences are valid.
 
@@ -170,12 +171,34 @@ Ordered properties retain membership predicates and a ``List`` companion:
 
    :command :steps :a, :b ; :stepsList ( :a :b :a ) .
 
-SHACL requires exactly one companion head, a terminating acyclic RDF list,
-one ``rdf:first`` and resource ``rdf:rest`` per cell, valid members, and equality
-between the membership set and the list's member set. Occurrence bounds count
-cells, so the example has three occurrences, not two. Empty collections use
-``rdf:nil``. An unordered declaration does not accept the companion. Shape
+SHACL requires exactly one companion head when the modeled minimum is positive
+or membership values are present. An empty optional property may omit both
+predicates; its companion shape permits zero or one head. Any supplied head
+must identify a terminating acyclic RDF list with one ``rdf:first`` and resource
+``rdf:rest`` per cell. Members must be valid, and their set must equal the
+membership predicate's values. Occurrence bounds count
+cells, so the example has three occurrences, not two. An explicit empty
+collection uses ``rdf:nil`` and remains valid for an optional property.
+Required properties reject absent or empty collections. An unordered
+declaration does not accept the companion. Shape
 ``sh:order`` only controls presentation; it is not the instance order.
+
+For example, DDI Lifecycle's optional ``StudyUnit.DataCollectionReference``
+needs neither ``dataCollectionReference`` nor ``dataCollectionReferenceList``
+when there are no data collections. If one is supplied, both are needed:
+
+.. code-block:: json
+
+   {
+     "dataCollectionReference": ["urn:ddi:org.example:collection-1:1"],
+     "dataCollectionReferenceList": ["urn:ddi:org.example:collection-1:1"]
+   }
+
+This is a fragment of a ``StudyUnit`` using the generated JSON-LD context.
+An empty ``dataCollectionReferenceList: []`` is also accepted. Membership/list
+equality rejects either populated representation on its own. Generated C#
+omits empty optional companions; use regenerated shapes with that output,
+because earlier shapes required explicit empty lists.
 
 Modeled cardinalities remain arbitrary-size integers. Bounds beyond the Core
 processors' Int32 count range use standard SPARQL count comparisons, without

@@ -969,7 +969,7 @@ namespace __CogsGeneratedNamespace
     internal static class CogsRdfCodec
     {
         internal static void WriteOrderedProperty(IGraph graph, INode subject,
-            string memberIri, string companionIri, IReadOnlyList<INode> members)
+            string memberIri, string companionIri, IReadOnlyList<INode> members, bool required)
         {
             IUriNode memberPredicate = graph.CreateUriNode(UriFactory.Create(memberIri));
             IUriNode companionPredicate = graph.CreateUriNode(UriFactory.Create(companionIri));
@@ -983,7 +983,9 @@ namespace __CogsGeneratedNamespace
                 throw new InvalidOperationException($"Conflicting RDF membership values for '{memberIri}'.");
 
             foreach (INode member in members) graph.Assert(new Triple(subject, memberPredicate, member));
-            if (heads.Length == 0)
+            // Check existing graphs even when omitting an optional empty list.
+            // Never delete a valid explicit empty head or silently repair conflicts.
+            if (heads.Length == 0 && (required || members.Count != 0))
                 graph.Assert(new Triple(subject, companionPredicate, graph.AssertList(members)));
         }
 

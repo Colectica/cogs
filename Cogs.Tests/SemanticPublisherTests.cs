@@ -415,6 +415,62 @@ public sealed class SemanticPublisherTests
         Assert.Equal("https://example.test/overridden/shapes/property/", overridden.NamespaceMap.GetNamespaceUri("propertyShapes").AbsoluteUri);
     }
 
+    [Theory]
+    [InlineData("0", "3")]
+    [InlineData("0", "n")]
+    [InlineData("1", "n")]
+    [InlineData("2", "3")]
+    [InlineData("100000000000000000000000000", "n")]
+    public void RdfOrderedHeadRequirementFollowsOccurrenceMinimum(string minimum, string maximum)
+    {
+        CogsModel model = BuildModel();
+        DataType recipe = model.ReusableDataTypes.Single(t => t.Name == "Recipe");
+        Property parts = recipe.Properties.Single(p => p.Name == "Parts");
+        parts.MinCardinality = minimum;
+        parts.MaxCardinality = maximum;
+        DataType parent = model.ItemTypes.Single(t => t.Name == "Base");
+        parent.Properties.Add(new Property { Name = "InheritedValues", DataTypeName = "string", DataType = recipe.Properties.Single(p => p.Name == "Shade").DataType,
+            Ordered = true, MinCardinality = minimum, MaxCardinality = maximum });
+        recipe.Properties.Add(new Property { Name = "References", DataTypeName = "Product",
+            DataType = model.ItemTypes.Single(t => t.Name == "Product"),
+            Ordered = true, MinCardinality = minimum, MaxCardinality = maximum });
+        using var temporary = new TemporaryDirectory();
+        var publisher = CreateRdfPublisher(model, temporary.Path + "/rdf");
+        Assert.True(publisher.PublishResult(model).Success);
+        AssertOntologyMatchesTurtle(publisher.TargetDirectory);
+        const string termBase = "https://example.test/cogs#", sh = "http://www.w3.org/ns/shacl#";
+        foreach (string suffix in new[] { "shacl", "shacl12" })
+        {
+            using var graph = new Graph();
+            new TurtleParser(TurtleSyntax.W3C, validateIris: true).Load(graph, Path.Combine(publisher.TargetDirectory, "semantic." + suffix + ".ttl"));
+            string shapeBase = termBase + (suffix == "shacl" ? "shapes/" : "shapes/1.2/");
+            string[] fields = suffix == "shacl"
+                ? ["Recipe.Parts", "Recipe.References", "Product.InheritedValues"]
+                : ["Recipe.Parts", "Recipe.References", "Base.InheritedValues"];
+            foreach (string field in fields)
+            {
+                INode head = Uri(graph, shapeBase + "property/" + field + ".list");
+                string Value(INode subject, string predicate) => Assert.IsAssignableFrom<ILiteralNode>(Assert.Single(
+                    graph.GetTriplesWithSubjectPredicate(subject, Uri(graph, predicate))).Object).Value;
+                Assert.Equal(minimum == "0" ? "0" : "1", Value(head, sh + "minCount"));
+                Assert.Equal("1", Value(head, sh + "maxCount"));
+                Assert.Equal(minimum, suffix == "shacl12" ? Value(head, sh + "minListLength") :
+                    Value(Uri(graph, shapeBase + "constraint/" + field + ".list"), "https://cogsdata.org/ns/shacl#listMinimum"));
+            }
+        }
+        using var ontology = new Graph();
+        new TurtleParser(TurtleSyntax.W3C, validateIris: true).Load(ontology, Path.Combine(publisher.TargetDirectory, "semantic.ttl"));
+        foreach (string predicate in new[] { "partsList", "referencesList", "inheritedValuesList" })
+        {
+            INode restriction = Assert.Single(ontology.GetTriplesWithPredicateObject(Uri(ontology, NamespaceMapper.OWL + "onProperty"),
+                Uri(ontology, termBase + predicate))).Subject;
+            Assert.Equal("1", Assert.IsAssignableFrom<ILiteralNode>(Assert.Single(ontology.GetTriplesWithSubjectPredicate(
+                restriction, Uri(ontology, NamespaceMapper.OWL + (minimum == "0" ? "maxCardinality" : "cardinality")))).Object).Value);
+            Assert.Empty(ontology.GetTriplesWithSubjectPredicate(restriction,
+                Uri(ontology, NamespaceMapper.OWL + (minimum == "0" ? "cardinality" : "maxCardinality"))));
+        }
+    }
+
     [Fact]
     public void RdfNativeShaclUsesScopedKeysLocalInheritanceAndNativeLists()
     {

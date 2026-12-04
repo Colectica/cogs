@@ -101,7 +101,9 @@ property, a generated instance can contain:
 
 The original ``steps`` predicate remains available to ordinary membership
 queries. The ``stepsList`` RDF collection retains order and the repeated
-occurrence of step A. Empty ordered collections point to ``rdf:nil``.
+occurrence of step A. Empty optional ordered collections may omit both
+predicates; an explicit ``rdf:nil`` companion is also accepted. When values
+exist, both the membership predicate and its matching list are required.
 Primitive lists contain typed literals, language strings retain language tags,
 and composite members remain resources. Each occurrence uses the same RDF
 node in both representations. Unordered properties remain direct triples.
@@ -118,7 +120,8 @@ make the list head itself a member value.
 
 The annotation ``cogsmeta:orderedCompanionOf`` links the companion to its
 membership predicate, using ``https://cogsdata.org/ns#``. A class-local
-restriction requires one head and carries ``cogsmeta:minOccurs`` and
+restriction permits at most one head for an optional declaration and requires
+exactly one for a required declaration. It carries ``cogsmeta:minOccurs`` and
 ``cogsmeta:maxOccurs`` lexical annotations for the exact occurrence bounds.
 Direct OWL membership restrictions keep sound distinct-value bounds: minimum
 zero or one and the declared finite maximum. For example, three occurrences

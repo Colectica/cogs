@@ -742,6 +742,7 @@ namespace Cogs.Publishers.Csharp
 
         private void AddOrderedPropertyTriples(Property property, string memberName, StringBuilder builder)
         {
+            bool required = !string.IsNullOrEmpty(property.MinCardinality) && property.MinCardinality != "0";
             string valueExpression;
             bool nullableElement;
             if (model.ItemTypes.Contains(property.DataType))
@@ -768,7 +769,7 @@ namespace Cogs.Publishers.Csharp
             builder.AppendLine("                }");
             builder.AppendLine($"                CogsRdfCodec.WriteOrderedProperty(graph, itemNode, " +
                 $"{QuoteCSharp(GetRdfPropertyIri(property.Name))}, " +
-                $"{QuoteCSharp(CogsRdfNaming.OrderedCompanionIri(TargetNamespace ?? model.Settings.NamespaceUrl, property.Name))}, members);");
+                $"{QuoteCSharp(CogsRdfNaming.OrderedCompanionIri(TargetNamespace ?? model.Settings.NamespaceUrl, property.Name))}, members, required: {required.ToString().ToLowerInvariant()});");
             builder.AppendLine("            }");
         }
 

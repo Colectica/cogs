@@ -47,20 +47,31 @@ public sealed class CSharpPublisherTests
         var graph = new Graph();
         INode subject = graph.CreateUriNode(UriFactory.Create("urn:subject"));
         INode a = graph.CreateLiteralNode("a"), b = graph.CreateLiteralNode("b");
-        CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [a, b, a]);
+        CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [a, b, a], required: false);
         INode head = Assert.Single(graph.GetTriplesWithSubjectPredicate(subject,
             graph.CreateUriNode(UriFactory.Create(companion)))).Object;
         Assert.Equal(new[] { a, b, a }, graph.GetListItems(head));
         Assert.Equal(2, graph.GetTriplesWithSubjectPredicate(subject, graph.CreateUriNode(UriFactory.Create(member))).Count());
         int triples = graph.Triples.Count;
-        CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [a, b, a]);
+        CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [a, b, a], required: false);
         Assert.Equal(triples, graph.Triples.Count);
-        Assert.Throws<InvalidOperationException>(() => CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [b, a]));
+        Assert.Throws<InvalidOperationException>(() => CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [b, a], required: false));
+        Assert.Throws<InvalidOperationException>(() => CogsRdfCodec.WriteOrderedProperty(graph, subject, member, companion, [], required: false));
         Assert.Equal(triples, graph.Triples.Count);
 
-        CogsRdfCodec.WriteOrderedProperty(graph, subject, "urn:empty", "urn:emptyList", []);
+        CogsRdfCodec.WriteOrderedProperty(graph, subject, "urn:empty", "urn:emptyList", [], required: false);
+        Assert.Equal(triples, graph.Triples.Count);
+        CogsRdfCodec.WriteOrderedProperty(graph, subject, "urn:empty", "urn:emptyList", [], required: true);
         Assert.Equal(graph.CreateUriNode(UriFactory.Create(NamespaceMapper.RDF + "nil")), Assert.Single(
             graph.GetTriplesWithSubjectPredicate(subject, graph.CreateUriNode(UriFactory.Create("urn:emptyList")))).Object);
+        // Existing explicit emptiness remains valid and is not deleted.
+        CogsRdfCodec.WriteOrderedProperty(graph, subject, "urn:empty", "urn:emptyList", [], required: false);
+        Assert.Equal(triples + 1, graph.Triples.Count);
+
+        graph.Assert(subject, graph.CreateUriNode(UriFactory.Create("urn:orphanMember")), a);
+        Assert.Throws<InvalidOperationException>(() => CogsRdfCodec.WriteOrderedProperty(
+            graph, subject, "urn:orphanMember", "urn:orphanMemberList", [], required: false));
+        Assert.Equal(triples + 2, graph.Triples.Count);
     }
 
     [Theory]
@@ -93,7 +104,9 @@ public sealed class CSharpPublisherTests
             graph.CreateUriNode(UriFactory.Create("urn:values")), graph.CreateLiteralNode("extra")));
         int triples = graph.Triples.Count;
         Assert.Throws<InvalidOperationException>(() => CogsRdfCodec.WriteOrderedProperty(
-            graph, subject, "urn:values", "urn:valuesList", [value]));
+            graph, subject, "urn:values", "urn:valuesList", [value], required: false));
+        Assert.Throws<InvalidOperationException>(() => CogsRdfCodec.WriteOrderedProperty(
+            graph, subject, "urn:values", "urn:valuesList", [], required: false));
         Assert.Equal(triples, graph.Triples.Count);
     }
 
@@ -665,6 +678,9 @@ public sealed class CSharpPublisherTests
             var names = DtoProperty("Names", "string", maximum: "n");
             names.Ordered = "true";
             dto.ItemTypes.Single(type => type.Name == "BaseItem").Properties.Add(names);
+            var requiredNames = DtoProperty("RequiredNames", "string", "2", "n");
+            requiredNames.Ordered = "true";
+            dto.ItemTypes.Single(type => type.Name == "BaseItem").Properties.Add(requiredNames);
         }
 
         void AddProperties(string type, string suffix)
@@ -825,6 +841,9 @@ public sealed class CSharpPublisherTests
         var container = new ItemContainer(); container.Items.Add(related);
         graph = (Graph)container.MakeRdfGraph();
         Check(relatedNode, "names", [graph.CreateLiteralNode("alpha"), graph.CreateLiteralNode("beta"), graph.CreateLiteralNode("alpha")]);
+        // Serialization does not enforce modeled occurrence bounds. A required
+        // empty list remains explicit and is rejected later by SHACL.
+        Check(relatedNode, "requiredNames", [], required: true);
         Console.WriteLine("PASS ordered RDF: all primitives, duplicates, empty lists, items, nested composites, inherited fields");
 
         IUriNode Node(string local) => graph.CreateUriNode(UriFactory.Create(ns + local));
@@ -835,10 +854,15 @@ public sealed class CSharpPublisherTests
                 typeof(ValueObject).GetProperty("Required" + suffix)!.SetValue(result, Sample(type));
             return result;
         }
-        void Check(INode owner, string local, INode[] expected)
+        void Check(INode owner, string local, INode[] expected, bool required = false)
         {
-            INode head = graph.GetTriplesWithSubjectPredicate(owner, Node(local + "List")).Single().Object;
-            if (!graph.GetListItems(head).SequenceEqual(expected)) throw new Exception("Wrong ordered values: " + local);
+            var heads = graph.GetTriplesWithSubjectPredicate(owner, Node(local + "List")).ToArray();
+            if (expected.Length == 0 && !required)
+            {
+                if (heads.Length != 0) throw new Exception("Empty optional list was emitted: " + local);
+            }
+            else if (!graph.GetListItems(heads.Single().Object).SequenceEqual(expected))
+                throw new Exception("Wrong ordered values: " + local);
             var projected = graph.GetTriplesWithSubjectPredicate(owner, Node(local)).Select(t => t.Object).ToHashSet();
             if (!projected.SetEquals(expected)) throw new Exception("Wrong membership projection: " + local);
         }

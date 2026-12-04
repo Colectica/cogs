@@ -38,6 +38,25 @@ Graphviz/DOT, and Sphinx documentation.
 COGS can also create model changelogs in Markdown and PDF, with an editable Typst source.
 Comparison can be done via directory paths or git commits.
 
+## High-Level Architecture & Compilation Pipeline
+
+COGS operates as a multi-stage compiler that transforms raw Tabular Application profile directory definitions into fully resolved model objects, which are then passed to target-specific publisher modules.
+
+```mermaid
+flowchart TD
+    A["Tabular Model Directory<br/>(ItemTypes, Topics,<br/>Settings, Composite)"]
+
+    B["Cogs.Dto (CogsDirectoryReader)<br/>Reads Tabular profile files into raw Data Transfer Objects (CogsDtoModel)"]
+
+    C["Cogs.Validation (DtoValidation)<br/>Performs structural, semantic, and type validity checks"]
+
+    D["Cogs.Model (CogsModelBuilder)<br/>Resolves type references, inheritance, and builds graph<br/>Output: Normalized CogsModel domain graph"]
+
+    E["Cogs.Publishers<br/>Target generators for XSD, JSON Schema, OWL, LinkML, C#, TypeScript,<br/>Python, GraphQL, Sphinx, UML XMI, Graphviz DOT, DCTAP"]
+
+    A --> B --> C --> D --> E
+```
+
 ## Platform
 COGS runs on Windows, Linux, and macOS on .NET 10.
 * https://www.microsoft.com/net/core/
