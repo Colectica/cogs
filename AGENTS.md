@@ -581,7 +581,18 @@ not the text-only Sphinx fallback. Publishers never install dependencies.
 CI retains `ubuntu-latest`/`windows-latest`, tries apt/Chocolatey first, and
 uses checksum-verified official fallback assets from `conformance/tools.json`
 only for older installations. Match Ubuntu packages to `/etc/os-release`;
-never install another release's package. Accept newer versions, keep the
+never use another release's package. Extract Ubuntu fallbacks into a fresh
+private tool directory with `dpkg-deb --extract`, not apt/dpkg installation:
+the upstream package overlaps Ubuntu's split library packages. Apt still
+installs the supporting GTK runtime. Return a private executable launcher as
+`COGS_DOT`; scope its library/plugin paths to the child process and create its
+plugin cache without sudo inside the extraction. Prefer GD encoding with Cairo
+drawing for JPEG (`jpeg`, `jpg`, `jpe`) by adjusting only the private cache's
+JPEG device priorities; Ubuntu 26.04's GDK/Glycin path can silently emit empty
+JPEGs. Keep other format priorities and image loaders unchanged, and require
+working GD entries plus nonempty SVG/PNG/JPEG/PDF smoke outputs. Apt supplies
+`libgd3` along with GTK for the fallback. Never force-overwrite distro files or
+export fallback library paths globally. Accept newer versions, keep the
 selected absolute `COGS_DOT`, preserve `COGS_PYTHON`, and smoke-test required
 formats. Do not add source compilation, binary caches, or exact-version gates.
 

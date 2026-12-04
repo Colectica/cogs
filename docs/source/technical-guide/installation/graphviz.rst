@@ -34,3 +34,16 @@ match the runner's exact Ubuntu release; unsupported releases fail rather than
 mixing distribution packages. The 16.1.0 fallback is a baseline, not an exact
 version requirement. The policy and fallback assets are recorded in
 ``conformance/tools.json``. No source compilation or binary cache is required.
+
+On Ubuntu, the verified fallback is extracted into a private tool directory,
+not installed over the distribution's Graphviz packages. This avoids file
+ownership conflicts with Ubuntu's separately packaged libraries. Apt still
+provides the supporting GTK runtime. The selected ``COGS_DOT`` launcher uses
+private library and plugin paths only for its child process, and creates its
+plugin cache in that directory without elevated privileges. It does not alter
+system Graphviz files or the workflow's global library search paths. Apt also
+installs ``libgd3``. The private plugin cache prefers GD JPEG encoding while
+retaining Cairo drawing, avoiding empty JPEGs from Ubuntu 26.04's GDK/Glycin
+encoder. This covers ``jpeg``, ``jpg`` and ``jpe``; other format preferences
+and image loaders remain unchanged. SVG, PNG, JPEG and PDF must all pass the
+nonempty-output smoke checks before the executable is selected for CI.

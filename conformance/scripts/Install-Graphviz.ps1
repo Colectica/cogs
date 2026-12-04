@@ -46,6 +46,64 @@ function Resolve-Graphviz([string] $Executable, $Tools, [string] $Platform,
     return $replacement
 }
 
+function New-GraphvizLauncher([string] $Directory, [string] $Executable,
+    [string] $LibraryDirectory, [string] $PluginDirectory) {
+    # Only the child process sees these paths. Do not export LD_LIBRARY_PATH or
+    # GVBINDIR into the workflow, or mix distro and fallback Graphviz plugins.
+    # POSIX single-quoted words preserve spaces, quotes and shell metacharacters.
+    $quote = { param([string] $Value); "'" + $Value.Replace("'", "'\''") + "'" }
+    $launcher = Join-Path $Directory 'dot'
+    $script = @(
+        '#!/bin/sh'
+        '# COGS private Graphviz fallback; system packages remain untouched.'
+        ('export LD_LIBRARY_PATH=' + (& $quote $LibraryDirectory))
+        ('export GVBINDIR=' + (& $quote $PluginDirectory))
+        ('exec ' + (& $quote $Executable) + ' "$@"')
+        ''
+    ) -join "`n"
+    [IO.File]::WriteAllText($launcher, $script, [Text.UTF8Encoding]::new($false))
+    & chmod 755 $launcher | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot make the private Graphviz launcher executable.' }
+    return $launcher
+}
+
+function Set-GraphvizJpegPreference([string] $CachePath) {
+    # dot -c writes this private cache. Prefer GD's JPEG encoder while retaining
+    # Cairo drawing: Ubuntu 26.04's GDK/Glycin encoder can return empty JPEGs.
+    # Plugin quality is a selection priority, not image/compression quality.
+    # Change only these three device entries, never image loaders or other formats.
+    $text = [IO.File]::ReadAllText($CachePath)
+    $gd = [regex]::Matches($text, '(?m)^\S+[ \t]+gd[ \t]+\{\r?\n(?<body>[\s\S]*?)^\}')
+    if ($gd.Count -ne 1) { throw 'The private Graphviz cache must contain exactly one GD plugin.' }
+    $jpeg = [regex]::new('(?m)^(?<prefix>[ \t]+(?<format>jpe|jpeg|jpg):cairo[ \t]+)-?\d+(?<suffix>[ \t]*\r?)$')
+    $devices = @([regex]::Matches($gd[0].Groups['body'].Value,
+        '(?m)^[ \t]+device[ \t]+\{\r?\n(?<entries>[\s\S]*?)^[ \t]+\}') |
+        Where-Object { $jpeg.IsMatch($_.Groups['entries'].Value) })
+    if ($devices.Count -ne 1) { throw 'The private Graphviz cache lacks an unambiguous GD/Cairo JPEG device.' }
+    $entries = $devices[0].Groups['entries']
+    $formats = @($jpeg.Matches($entries.Value) | ForEach-Object { $_.Groups['format'].Value } | Sort-Object)
+    if (($formats -join ',') -cne 'jpe,jpeg,jpg') {
+        throw 'The private Graphviz cache must have working GD/Cairo entries for jpe, jpeg and jpg.'
+    }
+    $offset = $gd[0].Groups['body'].Index + $entries.Index
+    # Outrank all competing JPEG entries. Exclude the entries being changed so
+    # applying this preference twice is idempotent, including after dot -c.
+    $remaining = $text.Substring(0, $offset) + $jpeg.Replace($entries.Value, '') +
+        $text.Substring($offset + $entries.Length)
+    $priority = 10
+    foreach ($entry in [regex]::Matches($remaining, '(?m)^[ \t]+(?:jpe|jpeg|jpg)(?::\S+)?[ \t]+(?<quality>-?\d+)[ \t]*\r?$')) {
+        $quality = [int]::Parse($entry.Groups['quality'].Value, [Globalization.CultureInfo]::InvariantCulture)
+        if ($quality -eq [int]::MaxValue) { throw 'Cannot give GD JPEG precedence over the existing plugin priority.' }
+        $priority = [Math]::Max($priority, $quality + 1)
+    }
+    $replacement = $jpeg.Replace($entries.Value, {
+        param($match)
+        $match.Groups['prefix'].Value + $priority.ToString([Globalization.CultureInfo]::InvariantCulture) + $match.Groups['suffix'].Value
+    })
+    $updated = $text.Substring(0, $offset) + $replacement + $text.Substring($offset + $entries.Length)
+    [IO.File]::WriteAllText($CachePath, $updated, [Text.UTF8Encoding]::new($false))
+}
+
 function Install-GraphvizFallback($Asset, [string] $Platform, [string] $Directory) {
     $directoryPath = [IO.Path]::GetFullPath($Directory)
     [IO.Directory]::CreateDirectory($directoryPath) | Out-Null
@@ -59,21 +117,37 @@ function Install-GraphvizFallback($Asset, [string] $Platform, [string] $Director
         if ($executables.Count -ne 1) { throw 'The Graphviz archive must contain exactly one dot.exe.' }
         return $executables[0].FullName
     }
-    # The official CMake package has no dependency declarations. Its JPEG
-    # renderer uses GDK, unlike the older distro package's GD renderer.
-    # This package brings the correct GTK runtime for each Ubuntu release.
-    & sudo apt install --yes $archive libgtk-3-bin | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Graphviz fallback installation failed with exit $LASTEXITCODE." }
-    $package = (& dpkg-deb --field $archive Package | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or -not $package) { throw 'Cannot determine the installed Graphviz package name.' }
-    $paths = @(& dpkg -L $package)
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot locate dot in the installed Graphviz package.' }
-    $executables = @($paths | Where-Object { $_ -match '/bin/dot$' -and (Test-Path -LiteralPath $_ -PathType Leaf) })
+    # The official CMake package has no dependency declarations. GD supplies
+    # JPEG encoding; GDK remains available for other formats/image loading.
+    # Install only the supporting distro runtime, never the official .deb:
+    # it overlaps files owned by Ubuntu's split Graphviz library packages.
+    & sudo apt install --yes libgtk-3-bin libgd3 | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Graphviz supporting runtime installation failed with exit $LASTEXITCODE." }
+    # A fresh root prevents stale plugins/cache entries on repeated invocations.
+    $destination = Join-Path $directoryPath ('fallback-' + [guid]::NewGuid().ToString('N'))
+    & dpkg-deb --extract $archive $destination | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Graphviz fallback extraction failed with exit $LASTEXITCODE." }
+    $files = @(Get-ChildItem -LiteralPath $destination -File -Recurse)
+    $executables = @($files | Where-Object { $_.FullName.Replace('\', '/') -match '/bin/dot$' })
     if ($executables.Count -ne 1) { throw 'The Graphviz package must contain exactly one dot executable.' }
-    # The package owns the system plugin cache, so configuration needs root.
-    & sudo '--' $executables[0] -c | Out-Host
+    # Discover both ordinary and multiarch library layouts in the verified asset.
+    $libraries = @($files | Where-Object { $_.Name -like 'libgvc.so*' } |
+        Select-Object -ExpandProperty DirectoryName -Unique)
+    $plugins = @($files | Where-Object { $_.Name -like 'libgvplugin_core.so*' } |
+        Select-Object -ExpandProperty DirectoryName -Unique)
+    if ($libraries.Count -ne 1 -or $plugins.Count -ne 1) {
+        throw 'The Graphviz package must contain one core library directory and one plugin directory.'
+    }
+    $launcher = New-GraphvizLauncher $destination $executables[0].FullName $libraries[0] $plugins[0]
+    # GVBINDIR directs both plugin loading and cache creation into the private
+    # tree. Configure as the current user, not root, before exposing COGS_DOT.
+    & $launcher -c | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Graphviz plugin configuration failed.' }
-    return $executables[0]
+    $caches = @(Get-ChildItem -LiteralPath $plugins[0] -File |
+        Where-Object { $_.Name -match '^config\d+$' -and $_.Length -gt 0 })
+    if ($caches.Count -eq 0) { throw 'Graphviz did not create a private plugin cache.' }
+    foreach ($cache in $caches) { Set-GraphvizJpegPreference $cache.FullName }
+    return $launcher
 }
 
 function Test-GraphvizFormats([string] $Executable, [string] $Directory) {
@@ -86,6 +160,7 @@ function Test-GraphvizFormats([string] $Executable, [string] $Directory) {
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $output) -or (Get-Item -LiteralPath $output).Length -eq 0) {
             throw "Graphviz $format smoke rendering failed."
         }
+        Write-Host "PASS Graphviz ${format}: $((Get-Item -LiteralPath $output).Length) bytes"
     }
 }
 

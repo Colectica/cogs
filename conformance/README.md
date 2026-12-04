@@ -235,8 +235,23 @@ cardinality checks. The processor limitation is recorded in `tools.json`.
 Graphviz 16.1 or later is required for rendering, with no exact-version pin.
 CI tries apt/Chocolatey first and uses checksum-verified official fallbacks
 only for older installs. Ubuntu fallback packages must match the runner release.
+The verified `.deb` is extracted into a fresh private tool directory rather
+than installed over Ubuntu's split Graphviz packages. Apt installs only the
+supporting GTK runtime at this stage. `COGS_DOT` points to a launcher that sets
+private library/plugin paths for its child process; plugin configuration runs
+without sudo and writes only the private cache. System Graphviz files and the
+workflow's global library environment remain unchanged.
+The private cache prefers GD JPEG encoding with Cairo drawing for `jpeg`,
+`jpg`, and `jpe`, avoiding Ubuntu 26.04's empty-output GDK/Glycin JPEG behavior.
+Only JPEG device priorities change; image loaders, other output formats and
+explicit renderer choices are retained. Apt provides `libgd3` as a supporting
+runtime. All four smoke checks still require nonempty successful output.
 `Test-GraphvizInstallation.ps1` checks minimum/newer versions, fallback selection,
-checksum rejection, and unsupported platforms/releases without installing tools.
+checksum rejection, unsupported platforms/releases, extraction failures and
+private-cache isolation without installing tools. On Linux it also executes the
+launcher to check quoting, argument/exit-code forwarding and environment scope.
+Cache-preference tests cover all JPEG aliases, unrelated entries, unavailable
+GD encoders, priority conflicts and idempotent configuration.
 Regeneration comparisons apply within the same renderer version/environment.
 
 Graphviz emits a standard SVG 1.1 document that may include its standard
