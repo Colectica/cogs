@@ -397,8 +397,8 @@ public sealed class RdfPublisher
     private void DeclareNonBuiltInDatatypes()
     {
         // These XSD datatypes are valid COGS/RDF datatypes but are not in the
-        // mandatory OWL 2 datatype map. Explicit declarations keep the
-        // ontology in the OWL 2 DL structural profile.
+        // mandatory OWL 2 datatype map. Declarations identify datatype ranges;
+        // they do not add portable support for their facets or enumerated literals.
         foreach (string datatype in DeclaredXsdDatatypes)
         {
             Assert(UriNode(Xsd + datatype), Rdf + "type", UriNode(Rdfs + "Datatype"));
@@ -528,31 +528,35 @@ public sealed class RdfPublisher
             return;
         }
 
-        // Only construct a cardinality data-range tree when a restriction will
-        // actually use it. Orphan facet nodes are not valid OWL syntax trees.
-        // Anonymous data ranges cannot be shared between separate OWL axioms.
-        if (!objectProperty && range is IBlankNode) range = DatatypeRange(owner, property);
-
-        IBlankNode restriction = BlankNode();
-        Assert(Term(owner.Name), Rdfs + "subClassOf", restriction);
-        Assert(restriction, Rdf + "type", UriNode(Owl + "Restriction"));
-        Assert(restriction, Owl + "onProperty", propertyNode);
-        Assert(restriction, objectProperty ? Owl + "onClass" : Owl + "onDataRange", range);
-
         if (maximum == minimum)
         {
-            Assert(restriction, Owl + "qualifiedCardinality", CardinalityLiteral(minimum));
+            AddRestriction("qualifiedCardinality", minimum);
             return;
         }
 
         if (minimum > 0)
         {
-            Assert(restriction, Owl + "minQualifiedCardinality", CardinalityLiteral(minimum));
+            AddRestriction("minQualifiedCardinality", minimum);
         }
 
         if (maximum.HasValue)
         {
-            Assert(restriction, Owl + "maxQualifiedCardinality", CardinalityLiteral(maximum.Value));
+            AddRestriction("maxQualifiedCardinality", maximum.Value);
+        }
+
+        void AddRestriction(string cardinality, BigInteger value)
+        {
+            // Each OWL cardinality is a separate class expression. Anonymous
+            // range trees likewise belong to one axiom and must not be shared
+            // with allValuesFrom or the other bound (nor created if unused).
+            INode localRange = !objectProperty && range is IBlankNode
+                ? DatatypeRange(owner, property) : range;
+            IBlankNode restriction = BlankNode();
+            Assert(Term(owner.Name), Rdfs + "subClassOf", restriction);
+            Assert(restriction, Rdf + "type", UriNode(Owl + "Restriction"));
+            Assert(restriction, Owl + "onProperty", propertyNode);
+            Assert(restriction, objectProperty ? Owl + "onClass" : Owl + "onDataRange", localRange);
+            Assert(restriction, Owl + cardinality, CardinalityLiteral(value));
         }
     }
 
@@ -623,7 +627,17 @@ public sealed class RdfPublisher
         }
 
         INode? enumerationRange = null;
-        if (property.Enumeration.Count > 0)
+        bool omitUnsupportedEnumeration = property.Enumeration.Count > 0
+            && DeclaredXsdDatatypes.Contains(property.DataTypeName, StringComparer.Ordinal);
+        if (omitUnsupportedEnumeration)
+        {
+            Report("OWL2008",
+                $"OWL 2's datatype map cannot portably enumerate {property.DataTypeName} values on property '{owner.Name}.{property.Name}'; " +
+                "the OWL enumeration was omitted. SHACL and JSON/XML validation retain the enumeration constraint.",
+                owner,
+                $"/{Kind(owner)}/{owner.Name}/Properties/{property.Name}");
+        }
+        else if (property.Enumeration.Count > 0)
         {
             IBlankNode enumerated = BlankNode();
             Assert(enumerated, Rdf + "type", UriNode(Rdfs + "Datatype"));

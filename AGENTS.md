@@ -495,6 +495,14 @@ as an ``owl:allValuesFrom`` restriction attached to its owning class through
 the restriction. Multiple restriction objects are ordinary
 ``rdfs:subClassOf`` values, not an RDF collection. Inherited restrictions flow
 through class inheritance and must not be copied onto descendants.
+Emit each minimum, maximum, or exact cardinality as its own restriction node.
+Distinct positive/finite bounds require two restrictions; equal bounds use one
+exact restriction. Each axiom owns its anonymous datatype-range tree. Preserve
+arbitrary-size cardinalities as canonical `xsd:nonNegativeInteger` literals.
+Unsupported enumerations on `date`, `time`, `duration`, and Gregorian datatypes
+are omitted only from OWL logical ranges with source-located warning `OWL2008`.
+Keep native datatype IRIs and retain enumeration enforcement in both SHACL
+profiles and JSON/XML validation. Do not replace these values with strings.
 Serialize restriction objects as anonymous inline Turtle blank nodes within
 the owning class definition so the generated ontology remains practical for a
 person to read. COGS generates the same standards-compliant semantic RDF graph
@@ -510,8 +518,15 @@ the pathological whole-graph search caused by large ontologies containing many
 independent restrictions. Its ``--self-test`` proves that equivalent blank-node
 labels and ordering pass while a changed literal fails.
 Its ``--verify-ontologies <directory>`` mode checks every ontology JSON-LD
-against its matching Turtle file. Require one default graph, no named graphs,
+against its matching Turtle file and checks all six OWL cardinality predicates
+by full IRI, restriction structure, and canonical arbitrary-precision values in
+both encodings. Require one default graph, no named graphs,
 and offline parsing. Reuse the component matcher in semantic publisher tests.
+CI includes the RDF stress fixture in this gate, repeatability checks, and
+OWLAPI profile validation alongside sample, main conformance, and starter
+ontologies. Small bounds must survive OWLAPI parsing and serialization as both
+logical axioms. Its Int32 object model cannot verify lossless large bounds;
+the RDF graph checks, not a formatting-dependent scanner, own that guarantee.
 Generate ontology JSON-LD from the same completed graph as Turtle through the
 existing dotNetRDF writer and compactor, with native numeric conversion disabled.
 Use an embedded ontology context (the effective model prefix, ``rdf``, ``rdfs``,
@@ -560,7 +575,8 @@ the CLI prints one `Message:` summary per code, in code order, with the
 affected-property count on stdout. Write complete informational lines to
 stdout and complete warning/error lines to stderr. `OWL2003` and `OWL2007`
 are also informational, but remain individual messages rather than summaries.
-Do not summarize other codes; `OWL2004`, `OWL2005`, and `OWL2006` remain warnings.
+Do not summarize other codes; `OWL2004`, `OWL2005`, `OWL2006`, and `OWL2008`
+remain warnings.
 Only the RDF publisher emits the JSON-LD 1.1 context with typed member terms and
 ``@container: "@list"`` companions. It describes RDF data, not flat COGS JSON,
 and does not derive membership triples or add an instance-writer/importer API.

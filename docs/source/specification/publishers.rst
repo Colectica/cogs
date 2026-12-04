@@ -103,6 +103,11 @@ and cannot enforce list structure or membership consistency; unsupported lexical
 constraints remain in the schema-plus-COGS instance contract. Native scalar
 limits are described in :doc:`model-format`; OWL emits safe-integer ranges
 and ``OWL2007`` for native decimal/temporal checks outside OWL authority.
+``OWL2008`` reports enumerations on temporal/Gregorian datatypes outside the
+portable OWL datatype map; only their OWL logical enumeration is omitted.
+SHACL and JSON/XML validation retain those constraints. Distinct positive
+minimum and finite maximum cardinalities use separate OWL restrictions with
+independent anonymous range trees; all cardinalities remain arbitrary-size.
 DCTAP emits ``DCT2010`` for the native profile that its XSD IRIs cannot enforce.
 LinkML aliases and GraphQL scalar declarations disclose the same boundary.
 
@@ -120,7 +125,7 @@ output summarizes each code once with an affected-property count, while
 ``PublicationResult.Diagnostics`` retains every source-located property
 diagnostic. ``OWL2003`` and ``OWL2007`` are also informational, with individual
 messages rather than summaries. Informational output uses standard output;
-``OWL2004``, ``OWL2005``, and ``OWL2006`` remain warnings, and warnings/errors use
+``OWL2004``, ``OWL2005``, ``OWL2006``, and ``OWL2008`` remain warnings, and warnings/errors use
 standard error.
 
 Ordered companions add collision diagnostic ``COGS-VAL-PROP-009`` and
@@ -210,14 +215,14 @@ Schema and XSD remain authoritative for instance validation.
        property-local subtype exclusion and abstract direct-instance
        prohibition. List validation and occurrence-count enforcement
        (``OWL2001``), rather than order preservation, and unsupported lexical facets
-       (``OWL2004``/``OWL2006``/``OWL2007``) are outside the OWL authority boundary;
+       (``OWL2004``/``OWL2006``/``OWL2007``/``OWL2008``) are outside the OWL authority boundary;
        ``OWL2005`` is a syntax-only prefix alias.
      - ``OWL1001`` (shared-property datatype/kind preflight), ``OWL1002``
        (RDF-term collision), ``OWL1003`` (companion collision); ``OWL2002``, ``OWL2003`` (authority exceptions);
-       ``OWL2001``, ``OWL2004``, ``OWL2006``, ``OWL2007`` (outside authority); ``OWL2005``
+       ``OWL2001``, ``OWL2004``, ``OWL2006``, ``OWL2007``, ``OWL2008`` (outside authority); ``OWL2005``
        (syntax only). ``OWL2001`` and ``OWL2002`` are informational CLI summaries;
        ``OWL2003`` and ``OWL2007`` are individual informational messages;
-       ``OWL2004``, ``OWL2005``, and ``OWL2006`` remain warnings.
+       ``OWL2004``, ``OWL2005``, ``OWL2006``, and ``OWL2008`` remain warnings.
    * - SHACL Core/SPARQL (primary)
      - Closed concrete shapes, effective inherited fields, exact/subtype
        permissions, abstract-instance exclusion, item identities, external

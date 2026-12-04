@@ -301,17 +301,19 @@ jobs:
           Publish-All ./conformance/model ./generated/conformance
           Invoke-Cogs cogs-new --overwrite ./generated/new-model
           Publish-All ./generated/new-model ./generated/new-model-artifacts
+          Invoke-Cogs publish-rdf --overwrite ./conformance/rdf/model ./generated/shacl-conformance/rdf
 
           $rdfComparer = [IO.Path]::GetFullPath(
             './conformance/dotnet/Cogs.Conformance.RdfGraphComparer/bin/Release/net10.0/Cogs.Conformance.RdfGraphComparer.dll')
           & dotnet $rdfComparer --verify-ontologies ./generated
-          if ($LASTEXITCODE -ne 0) { throw 'First-generation Turtle/JSON-LD ontologies differ.' }
+          if ($LASTEXITCODE -ne 0) { throw 'First-generation ontology equality or cardinality integrity failed.' }
           $firstManifest = Get-TreeManifest ./generated
           $firstRdfRoot = Join-Path $env:RUNNER_TEMP "cogs-first-rdf-$([guid]::NewGuid().ToString('N'))"
           Copy-RdfTree ./generated $firstRdfRoot
           Publish-All ./cogsburger ./generated -IntegrationLayout
           Publish-All ./conformance/model ./generated/conformance
           Publish-All ./generated/new-model ./generated/new-model-artifacts
+          Invoke-Cogs publish-rdf --overwrite ./conformance/rdf/model ./generated/shacl-conformance/rdf
           $secondManifest = Get-TreeManifest ./generated
           $drift = @(Compare-Object -ReferenceObject $firstManifest -DifferenceObject $secondManifest)
           if ($drift.Count -ne 0) {
@@ -324,7 +326,7 @@ jobs:
             throw "A second publisher regeneration changed a Turtle/JSON-LD RDF graph (exit $LASTEXITCODE)."
           }
           & dotnet $rdfComparer --verify-ontologies ./generated
-          if ($LASTEXITCODE -ne 0) { throw 'Second-generation Turtle/JSON-LD ontologies differ.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Second-generation ontology equality or cardinality integrity failed.' }
 
       - name: Compile and pack generated TypeScript packages
         shell: pwsh
@@ -420,11 +422,12 @@ jobs:
             Get-ChildItem `
               ./generated/owl, `
               ./generated/conformance/owl, `
-              ./generated/new-model-artifacts/owl `
+              ./generated/new-model-artifacts/owl, `
+              ./generated/shacl-conformance/rdf `
               -Filter *.ttl -File | Where-Object { -not $_.Name.EndsWith('.shacl.ttl') -and -not $_.Name.EndsWith('.shacl12.ttl') } | Select-Object -ExpandProperty FullName
           )
-          if ($owlFiles.Count -ne 3) {
-            throw "Expected three generated Turtle ontologies, found $($owlFiles.Count)."
+          if ($owlFiles.Count -ne 4) {
+            throw "Expected four generated Turtle ontologies (including the RDF stress fixture), found $($owlFiles.Count)."
           }
           java -jar ./conformance/java/target/owl-profile-validator.jar @owlFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -432,9 +435,6 @@ jobs:
       - name: Validate primary SHACL output with pySHACL and Apache Jena
         shell: pwsh
         run: |
-          dotnet ./Cogs.Console/bin/Release/net10.0/cogs.dll publish-rdf `
-            ./conformance/rdf/model ./generated/shacl-conformance/rdf --overwrite
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project ./conformance/runtime/csharp/ConformanceRuntimeProbe.csproj `
             --configuration Release -- rdf ./conformance/instances/full.json ./generated/shacl-conformance/csharp-instance.ttl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

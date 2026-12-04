@@ -22,6 +22,167 @@ namespace Cogs.Tests;
 
 public sealed class SemanticPublisherTests
 {
+    [Fact]
+    public void OntologyCardinalityIntegrityChecksRejectMalformedRestrictions() =>
+        Cogs.Conformance.RdfGraphComparer.OwlCardinalityChecks.SelfTest();
+
+    [Theory]
+    [InlineData("string", false)]
+    [InlineData("string", true)]
+    [InlineData("Product", false)]
+    [InlineData("Product", true)]
+    [InlineData("SpicyFlavor", false)]
+    [InlineData("SpicyFlavor", true)]
+    public void OwlCardinalitiesAreSeparateLosslessRestrictions(string datatype, bool ordered)
+    {
+        CogsModel model = BuildModel();
+        ItemType owner = model.ItemTypes.Single(t => t.Name == "Product");
+        DataType type = datatype == "string" ? new DataType { Name = datatype, IsXmlPrimitive = true }
+            : model.AllDataTypes.Single(t => t.Name == datatype);
+        (string minimum, string maximum)[] bounds =
+        [
+            ("0", "n"), ("2", "n"), ("0", "3"), ("1", "1"), ("0", "0"), ("1", "3"), ("2", "5"),
+            ("2147483648", "2147483650"), ("9223372036854775808", "n"),
+            ("0", "999999999999999999999999999"),
+            ("999999999999999999999999999", "999999999999999999999999999")
+        ];
+        for (int i = 0; i < bounds.Length; i++)
+            owner.Properties.Add(new Property
+            {
+                Name = "Cardinality" + i, DataType = type, DataTypeName = datatype,
+                MinCardinality = bounds[i].minimum, MaxCardinality = bounds[i].maximum,
+                Ordered = ordered && bounds[i].maximum is not ("0" or "1"),
+                Description = "Local range description",
+                Enumeration = datatype == "string" ? ["red", "green"] : [],
+                Pattern = datatype == "string" ? "[a-z]+" : null
+            });
+        using var temporary = new TemporaryDirectory();
+        var publisher = CreateRdfPublisher(model, Path.Combine(temporary.Path, "rdf"));
+        Assert.True(publisher.PublishResult(model).Success);
+        IGraph jsonLd = AssertOntologyMatchesTurtle(publisher.TargetDirectory);
+        var turtle = new Graph();
+        new TurtleParser(TurtleSyntax.W3C, validateIris: true).Load(turtle, Path.Combine(publisher.TargetDirectory, "semantic.ttl"));
+        foreach (IGraph graph in new[] { turtle, jsonLd })
+        {
+            Assert.Empty(Cogs.Conformance.RdfGraphComparer.OwlCardinalityChecks.Validate(graph, "test").Diagnostics);
+            foreach (Property property in owner.Properties)
+            {
+                INode predicate = Uri(graph, "https://example.test/cogs#" + CogsRdfNaming.ToPropertyLocalName(property.Name));
+                INode[] restrictions = graph.GetTriplesWithSubjectPredicate(Uri(graph, "https://example.test/cogs#Product"),
+                    Uri(graph, NamespaceMapper.RDFS + "subClassOf")).Select(t => t.Object)
+                    .Where(n => graph.GetTriplesWithSubjectPredicate(n, Uri(graph, NamespaceMapper.OWL + "onProperty"))
+                        .Any(t => t.Object.Equals(predicate))).ToArray();
+                var expected = new List<(string kind, string value)>();
+                BigInteger minimum = BigInteger.Parse(property.MinCardinality, CultureInfo.InvariantCulture);
+                if (property.Ordered && minimum > 1) minimum = BigInteger.One;
+                string min = minimum.ToString(CultureInfo.InvariantCulture);
+                if (min == property.MaxCardinality) expected.Add(("qualifiedCardinality", min));
+                else
+                {
+                    if (minimum > 0) expected.Add(("minQualifiedCardinality", min));
+                    if (property.MaxCardinality != "n") expected.Add(("maxQualifiedCardinality", property.MaxCardinality));
+                }
+                var actual = new List<(string kind, string value)>();
+                var ranges = new List<INode>();
+                foreach (INode restriction in restrictions)
+                {
+                    Triple[] cardinalities = graph.GetTriplesWithSubject(restriction).Where(t => t.Predicate is IUriNode p
+                        && p.Uri.AbsoluteUri.StartsWith(NamespaceMapper.OWL, StringComparison.Ordinal)
+                        && p.Uri.AbsoluteUri.EndsWith("Cardinality", StringComparison.Ordinal)).ToArray();
+                    if (cardinalities.Length == 0)
+                    {
+                        Assert.Equal("Local range description", Assert.IsAssignableFrom<ILiteralNode>(Assert.Single(
+                            graph.GetTriplesWithSubjectPredicate(restriction, Uri(graph, NamespaceMapper.RDFS + "comment"))).Object).Value);
+                        ranges.Add(Assert.Single(graph.GetTriplesWithSubjectPredicate(restriction, Uri(graph, NamespaceMapper.OWL + "allValuesFrom"))).Object);
+                        continue;
+                    }
+                    Triple bound = Assert.Single(cardinalities);
+                    var value = Assert.IsAssignableFrom<ILiteralNode>(bound.Object);
+                    actual.Add((((IUriNode)bound.Predicate).Uri.AbsoluteUri[NamespaceMapper.OWL.Length..], value.Value));
+                    Assert.Empty(graph.GetTriplesWithSubjectPredicate(restriction, Uri(graph, NamespaceMapper.RDFS + "comment")));
+                    ranges.Add(Assert.Single(graph.GetTriplesWithSubjectPredicate(restriction,
+                        Uri(graph, NamespaceMapper.OWL + (datatype == "string" ? "onDataRange" : "onClass")))).Object);
+                }
+                Assert.Equal(expected.OrderBy(v => v.kind), actual.OrderBy(v => v.kind));
+                if (datatype == "string")
+                {
+                    Assert.All(ranges, n => Assert.IsAssignableFrom<IBlankNode>(n));
+                    Assert.Equal(ranges.Count, ranges.Distinct().Count());
+                    // Facet/list/enum trees must be disjoint all the way down, not just at their roots.
+                    var seen = new HashSet<INode>();
+                    foreach (INode range in ranges)
+                    {
+                        var pending = new Stack<INode>(); pending.Push(range);
+                        while (pending.TryPop(out INode node))
+                        {
+                            Assert.True(seen.Add(node), "Anonymous datatype syntax was shared between axioms.");
+                            foreach (INode child in graph.GetTriplesWithSubject(node).Select(t => t.Object).OfType<IBlankNode>()) pending.Push(child);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("date", "2024-01-01", false)]
+    [InlineData("time", "12:00:00", false)]
+    [InlineData("duration", "PT1S", false)]
+    [InlineData("gYearMonth", "2024-01Z", false)]
+    [InlineData("gYear", "2024Z", false)]
+    [InlineData("gMonthDay", "--02-29Z", false)]
+    [InlineData("gDay", "---15Z", false)]
+    [InlineData("gMonth", "--01--Z", false)]
+    [InlineData("dateTime", "2024-01-01T00:00:00Z", true)]
+    [InlineData("string", "kept", true)]
+    [InlineData("language", "en", true)]
+    [InlineData("anyURI", "../term", true)]
+    [InlineData("boolean", "true", true)]
+    [InlineData("decimal", "1.25", true)]
+    [InlineData("int", "2", true)]
+    public void OwlEnumerationsRespectThePortableDatatypeMap(string datatype, string lexical, bool supported)
+    {
+        CogsModel model = BuildModel();
+        ItemType owner = model.ItemTypes.Single(t => t.Name == "Product");
+        var property = new Property
+        {
+            Name = "EnumeratedValue", DataTypeName = datatype,
+            DataType = new DataType { Name = datatype, IsXmlPrimitive = true },
+            MinCardinality = "1", MaxCardinality = "3", Enumeration = [lexical],
+            MinInclusive = !supported ? lexical : null
+        };
+        owner.Properties.Add(property);
+        using var temporary = new TemporaryDirectory();
+        var publisher = CreateRdfPublisher(model, Path.Combine(temporary.Path, "rdf"));
+        PublicationResult result = publisher.PublishResult(model);
+        Assert.True(result.Success);
+        CogsError[] warnings = result.Diagnostics.Where(d => d.Code == "OWL2008").ToArray();
+        if (supported) Assert.Empty(warnings);
+        else
+        {
+            CogsError warning = Assert.Single(warnings);
+            Assert.Equal(ErrorLevel.Warning, warning.Level);
+            Assert.Equal(owner.Path, warning.SourcePath);
+            Assert.Equal("/ItemTypes/Product/Properties/EnumeratedValue", warning.ModelPath);
+            Assert.Contains("SHACL and JSON/XML", warning.Message);
+            Assert.Single(result.Diagnostics, d => d.Code == "OWL2006" && d.ModelPath == warning.ModelPath);
+        }
+        IGraph graph = AssertOntologyMatchesTurtle(publisher.TargetDirectory);
+        Assert.Empty(Cogs.Conformance.RdfGraphComparer.OwlCardinalityChecks.Validate(graph, "test").Diagnostics);
+        INode predicate = Uri(graph, "https://example.test/cogs#enumeratedValue");
+        INode[] restrictions = graph.GetTriplesWithPredicateObject(Uri(graph, NamespaceMapper.OWL + "onProperty"), predicate).Select(t => t.Subject).ToArray();
+        Assert.Equal(3, restrictions.Length); // allValuesFrom, minimum, maximum
+        foreach (INode restriction in restrictions)
+        {
+            INode range = Assert.Single(graph.GetTriplesWithSubject(restriction), t =>
+                t.Predicate.Equals(Uri(graph, NamespaceMapper.OWL + "onDataRange"))
+                || t.Predicate.Equals(Uri(graph, NamespaceMapper.OWL + "allValuesFrom"))).Object;
+            if (supported) Assert.Single(graph.GetTriplesWithSubjectPredicate(range, Uri(graph, NamespaceMapper.OWL + "oneOf")));
+            else Assert.Equal(Uri(graph, NamespaceMapper.XMLSCHEMA + datatype), range);
+        }
+        Assert.Equal([lexical], property.Enumeration); // the model, schemas and shapes retain the constraint
+    }
+
     [Theory]
     [InlineData("ddi")]
     [InlineData("DDI")]
@@ -807,8 +968,12 @@ public sealed class SemanticPublisherTests
             Uri(graph, NamespaceMapper.OWL + "minQualifiedCardinality")).Any());
         Assert.Equal("1", Assert.IsAssignableFrom<ILiteralNode>(Assert.Single(graph.GetTriplesWithSubjectPredicate(
             countRestriction, Uri(graph, NamespaceMapper.OWL + "minQualifiedCardinality"))).Object).Value);
+        INode maximumRestriction = Assert.Single(restrictions, node => graph.GetTriplesWithSubjectPredicate(node,
+            Uri(graph, NamespaceMapper.OWL + "onProperty")).Any(triple => triple.Object.Equals(member))
+            && graph.GetTriplesWithSubjectPredicate(node, Uri(graph, NamespaceMapper.OWL + "maxQualifiedCardinality")).Any());
+        Assert.NotEqual(countRestriction, maximumRestriction);
         Assert.Equal("3", Assert.IsAssignableFrom<ILiteralNode>(Assert.Single(graph.GetTriplesWithSubjectPredicate(
-            countRestriction, Uri(graph, NamespaceMapper.OWL + "maxQualifiedCardinality"))).Object).Value);
+            maximumRestriction, Uri(graph, NamespaceMapper.OWL + "maxQualifiedCardinality"))).Object).Value);
         Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Code == "OWL2001"
             && diagnostic.ModelPath.Contains("Serving", StringComparison.Ordinal));
 

@@ -1,0 +1,5 @@
+Name,DataType,MinCardinality,MaxCardinality,Description,Ordered,AllowSubtypes,MinLength,MaxLength,Enumeration,Pattern,MinInclusive,MinExclusive,MaxInclusive,MaxExclusive,DeprecatedNamespace,DeprecatedElementOrAttribute,DeprecatedChoiceGroup
+BoundedMembers,Value,2,5,Separate object cardinalities,,,,,,,,,,,,,
+BoundedReferences,Person,1,3,Separate reference cardinalities,,,,,,,,,,,,,
+BoundedText,string,2,5,Separate faceted data cardinalities,,,,,red green,[a-z]+,,,,,,,
+HugeExact,string,999999999999999999999999999,999999999999999999999999999,Exact arbitrary-size cardinality,,,,,,,,,,,,,

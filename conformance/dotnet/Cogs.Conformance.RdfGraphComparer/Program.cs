@@ -40,7 +40,7 @@ internal static class Program
         }
 
         Console.WriteLine(verifyOntologies
-            ? $"Turtle/JSON-LD ontology equality passed for {result.ComparedGraphCount} pair(s)."
+            ? $"Turtle/JSON-LD ontology equality and cardinality integrity passed for {result.ComparedGraphCount} pair(s)."
             : $"RDF graph comparison passed for {result.ComparedGraphCount} Turtle/ontology JSON-LD file(s).");
         return 0;
     }
@@ -164,6 +164,14 @@ internal static class Program
             IGraph? jsonLd = ParseGraph(file.Value, "JSON-LD", file.Key, diagnostics);
             if (turtle is null || jsonLd is null) continue;
             compared++;
+            foreach (var (graph, encoding) in new[] { (turtle, "Turtle"), (jsonLd, "JSON-LD") })
+            {
+                OwlCardinalityChecks.Result cardinalities = OwlCardinalityChecks.Validate(graph, file.Key + " (" + encoding + ")");
+                diagnostics.AddRange(cardinalities.Diagnostics);
+                if (cardinalities.Largest > int.MaxValue && cardinalities.Diagnostics.Count == 0)
+                    Console.WriteLine($"{file.Key} ({encoding}): exact RDF cardinalities verified through {cardinalities.Largest}; " +
+                        "OWLAPI's Int32 object model cannot establish lossless numeric round trips for these bounds.");
+            }
             GraphComparison comparison = CompareGraphs(turtle, jsonLd);
             if (!comparison.AreEqual) AddGraphDifference(file.Key, turtle, jsonLd, comparison, diagnostics);
         }
@@ -456,6 +464,7 @@ internal static class Program
 
         try
         {
+            OwlCardinalityChecks.SelfTest();
             string expectedFile = Path.Combine(expected, "nested", "model.ttl");
             string actualFile = Path.Combine(actual, "nested", "model.ttl");
             Directory.CreateDirectory(Path.GetDirectoryName(expectedFile)!);

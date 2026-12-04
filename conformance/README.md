@@ -222,10 +222,25 @@ LinkML CLI and `linkml-runtime` as separate versions so dependency resolution
 cannot silently change generated-code behavior. The secondary gate uses OWLAPI
 to parse the generated W3C Turtle and check the OWL 2 DL profile, a checked-in
 semantic DCTAP profile validator, and a checked-in semantic UML/XMI
-structure/reference validator. OWLAPI's Java object model uses `int`
-cardinalities, so the gate separately verifies arbitrary-size cardinality
-lexemes in the raw Turtle and reports that its in-memory round trip is not
-lossless for those values. Negative mutations prove that dangling DCTAP shapes
+structure/reference validator. The sample, main conformance, starter, and
+`rdf/model` stress ontologies all receive mandatory profile checks. The stress
+fixture covers separate finite object/data restrictions, huge exact/bounded
+cardinalities, and every unsupported temporal/Gregorian enumeration. `OWL2008`
+warns that only those OWL enumerations are omitted; the SHACL corpus and JSON/XML
+tests still check their allowed and disallowed values.
+
+`Cogs.Conformance.RdfGraphComparer --verify-ontologies` verifies matching
+Turtle/JSON-LD graphs and all six cardinality predicates by full IRI. It rejects
+combined restrictions, malformed/noncanonical integers and incompatible
+property/range qualifiers using `BigInteger`, not a formatting-dependent
+scanner. Publisher tests compare exact expected values, including 27-digit
+bounds, in both encodings. OWLAPI's Java object model uses `int` cardinalities:
+its self-test proves small bounds survive as both logical axioms across parsing
+and serialization, but no lossless OWLAPI round trip is claimed above Int32.
+Its scanner is only a diagnostic hint; graph-level verification is mandatory.
+Both large bounds and zero/exact/unbounded behavior retain the COGS contract.
+Stress artifacts participate in regeneration and encoding-equality gates.
+Negative mutations prove that dangling DCTAP shapes
 and XMI classifier references are rejected. These checks do not imply OWL reasoning,
 independent DCTAP certification, official OMG XMI schema validation, or
 headless Eclipse UML2 loading. Tools that are not available as reproducibly

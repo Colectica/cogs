@@ -42,7 +42,9 @@ Mapping
   literal uses its active arm's XSD datatype
 * each local property declaration maps to an ``owl:allValuesFrom`` restriction,
   and cardinalities map to separate qualified OWL restrictions, attached to
-  the owning class through ``rdfs:subClassOf``
+  the owning class through ``rdfs:subClassOf``. Distinct positive minimum and
+  finite maximum bounds use two restriction nodes; equal bounds use one exact
+  restriction. Anonymous datatype-range trees are separate for each axiom
 * root item identification fields map to ``owl:hasKey``
 * supported lexical facets map to OWL datatype restrictions; an enumeration
   combined with other supported facets becomes a data-range intersection
@@ -395,7 +397,15 @@ outside that authority boundary or a syntax-only adjustment:
   Prefixes do not affect the expanded model IRIs or ontology semantics.
 * ``OWL2006`` reports a bound on a COGS temporal, duration, or Gregorian type
   outside OWL 2's built-in datatype map. The publisher retains the declared
-  datatype and JSON Schema/XSD retain the bound.
+  datatype and SHACL and JSON/XML validation retain the bound.
+* ``OWL2008`` reports an enumeration on ``date``, ``time``, ``duration``,
+  ``gYearMonth``, ``gYear``, ``gMonthDay``, ``gDay``, or ``gMonth``. Their typed
+  literals cannot be used portably in an OWL ``oneOf`` data range. Only the
+  logical enumeration is omitted: native XSD range IRIs, property cardinalities,
+  and RDF instance values remain unchanged. SHACL and JSON/XML validation still
+  enforce the exact allowed values. Declaring a datatype does not add portable
+  enumeration support, and substituting strings would change its semantics.
+  Supported enumerations, including ``dateTime``, remain logical OWL constraints.
 
 ``OWL2001`` and ``OWL2002`` use the informational ``Message`` severity. The CLI
 prints one ``Message:`` summary per code on standard output, in code order,
@@ -404,16 +414,24 @@ not print their individual property messages. Library callers retain every
 source-located property diagnostic in ``PublicationResult.Diagnostics``.
 ``OWL2003`` and ``OWL2007`` are also informational, but remain individual
 source-located messages on standard output rather than summaries.
-``OWL2004``, ``OWL2005``, and ``OWL2006`` remain warnings. Warnings and errors
-use standard error. None of these diagnostics modifies the validated COGS
-model or the generated RDF graph/context.
+``OWL2004``, ``OWL2005``, ``OWL2006``, and ``OWL2008`` remain warnings. Warnings
+and errors use standard error. Each omitted enumeration receives one
+source-located warning per property, even when several restrictions use its
+range. No diagnostic changes the validated COGS model or RDF instance context.
 
-The conformance suite uses dotNetRDF's W3C Turtle parser and pinned OWLAPI to
-parse generated Turtle and require OWL 2 DL profile membership. This is a
-syntax/profile gate, not an OWL reasoner.
-OWLAPI's occurrence-cardinality API is machine-integer-sized, so the gate
-lexically verifies a larger COGS cardinality without claiming that OWLAPI can
-round-trip that value.
+The conformance suite checks sample, main conformance, starter, and RDF stress
+ontologies with dotNetRDF and pinned OWLAPI. The graph gate inspects all six
+cardinality predicates independently of Turtle formatting, requires one
+cardinality per restriction with the proper property/range structure, and
+verifies canonical arbitrary-precision integers in both ontology encodings.
+The encodings must describe the same graph. OWLAPI checks parsing and OWL 2 DL
+profile membership, not reasoning. Small minimum/maximum pairs must also
+survive parsing and serialization as separate logical axioms.
+
+COGS cardinalities are not limited to Int32 or Int64. OWLAPI's cardinality API
+is Int32-backed, so its profile pass does not prove a lossless numerical round
+trip for larger values. Exact large-number verification belongs to the RDF
+graph gate and publisher tests; no bound is clamped or rewritten for OWLAPI.
 
 Related pages
 ~~~~~~~~~~~~~

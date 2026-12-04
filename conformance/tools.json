@@ -26,7 +26,7 @@
   "shacl12Sparql": "https://www.w3.org/TR/2026/WD-shacl12-sparql-20261011/",
   "shacl12Qualification": "advisory only; promote explicitly after Recommendation status and full engine support for every emitted feature",
   "jenaDurationProcessor": "Jena's value-based validation-report model can throw NumberFormatException for seconds components beyond Int32; shared boundary probes use equivalent canonical day/time forms without narrowing COGS lexical validity",
-  "owlapiCardinality": "OWLAPI's Java object model uses int cardinalities; the gate profile-checks the Turtle ontology and separately verifies arbitrary-size Turtle cardinality lexemes without claiming a lossless OWLAPI round trip",
+  "owlapiCardinality": "OWLAPI's Java object model uses int cardinalities; the mandatory dotNetRDF gate verifies all six cardinality predicates, restriction structure, canonical BigInteger literals, and Turtle/JSON-LD equality. Small bounds are checked as parsed and round-tripped OWL axioms; no lossless OWLAPI round trip is claimed above Int32. Sample, main conformance, starter, and RDF stress ontologies all receive profile checks",
   "typescript": "6.0.3",
   "graphqlJs": "16.11.0",
   "sphinx": "8.2.3",

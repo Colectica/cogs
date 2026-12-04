@@ -70,7 +70,31 @@ public sealed class FacetConformanceTests
 
     private static object[] Case(string json, string xml, bool valid) => [json, xml, valid];
 
-    private static CogsModel BuildModel()
+    [Theory]
+    [InlineData("date", "2024-01-01", "2024-01-02", "\"2024-01-01\"", "\"2024-01-02\"")]
+    [InlineData("time", "12:00:00", "13:00:00", "\"12:00:00\"", "\"13:00:00\"")]
+    [InlineData("duration", "PT1S", "PT2S", "\"PT1S\"", "\"PT2S\"")]
+    [InlineData("gYear", "2024Z", "2023Z", "{\"Year\":2024,\"Timezone\":\"Z\"}", "{\"Year\":2023,\"Timezone\":\"Z\"}")]
+    [InlineData("gYearMonth", "2024-01Z", "2024-02Z", "{\"Year\":2024,\"Month\":1,\"Timezone\":\"Z\"}", "{\"Year\":2024,\"Month\":2,\"Timezone\":\"Z\"}")]
+    [InlineData("gMonthDay", "--02-29Z", "--03-01Z", "{\"Month\":2,\"Day\":29,\"Timezone\":\"Z\"}", "{\"Month\":3,\"Day\":1,\"Timezone\":\"Z\"}")]
+    [InlineData("gDay", "---15Z", "---16Z", "{\"Day\":15,\"Timezone\":\"Z\"}", "{\"Day\":16,\"Timezone\":\"Z\"}")]
+    [InlineData("gMonth", "--01--Z", "--02--Z", "{\"Month\":1,\"Timezone\":\"Z\"}", "{\"Month\":2,\"Timezone\":\"Z\"}")]
+    public void EnumerationsOutsideOwlDatatypeMapRemainEnforcedByJsonAndXml(
+        string datatype, string allowed, string disallowed, string allowedJson, string disallowedJson)
+    {
+        var property = Property("EnumeratedValue", datatype, "0", "1");
+        property.Enumeration = allowed;
+        CogsModel model = BuildModel(property);
+        foreach (bool valid in new[] { true, false })
+        {
+            string json = $"{{\"items\":[{{\"$type\":\"FacetItem\",\"ID\":\"one\",\"EnumeratedValue\":{(valid ? allowedJson : disallowedJson)}}}]}}";
+            string xml = $"<ItemContainer xmlns='{Namespace}'><FacetItem><ID>one</ID><EnumeratedValue>{(valid ? allowed : disallowed)}</EnumeratedValue></FacetItem></ItemContainer>";
+            Assert.Equal(valid, CogsInstanceValidator.ValidateJson(model, json).Count == 0);
+            Assert.Equal(valid, CogsInstanceValidator.ValidateXml(model, xml).Count == 0);
+        }
+    }
+
+    private static CogsModel BuildModel(Cogs.Dto.Property extra = null)
     {
         var dto = new CogsDtoModel();
         dto.Settings.AddRange(
@@ -153,6 +177,7 @@ public sealed class FacetConformanceTests
             MaxLength = 4,
             Pattern = "[A-Z][a-z]+"
         });
+        if (extra is not null) item.Properties.Add(extra);
         dto.ItemTypes.Add(item);
 
         CogsBuildResult result = new CogsModelBuilder().BuildResult(dto);
